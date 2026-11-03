@@ -1,0 +1,366 @@
+#!/usr/bin/env bash
+# =============================================================================
+#  lib/platform-linux.sh — Linux / WSL platform layer for devsetup
+#
+#  This file owns everything that only makes sense on Debian/Ubuntu:
+#    * OS detection (including WSL)
+#    * apt, snap and third-party repositories
+#    * the Phase 0 preflight and sudo keep-alive
+#    * the shell block written into the user's profile
+#    * post-install wiring for services and git integrations
+#
+#  The catalog, the phases, the UI and the state format live in lib/common.sh
+#  and are identical on every platform. Do not fork them here.
+# =============================================================================
+
+platform_detect() {
+    if [[ -n "${DEVSETUP_OS_OVERRIDE:-}" ]] && [[ "${DRY_RUN:-0}" == "1" ]]; then
+        case "$DEVSETUP_OS_OVERRIDE" in
+            macos) OS="macos"; PLATFORM_LABEL="macOS" ;;
+            linux) OS="linux"; PLATFORM_LABEL="Linux" ;;
+            wsl)   OS="wsl";   PLATFORM_LABEL="Linux (WSL)" ;;
+            *)     warn "ignoring DEVSETUP_OS_OVERRIDE=$DEVSETUP_OS_OVERRIDE" ;;
+        esac
+    fi
+    if [[ -z "${OS:-}" ]]; then
+        if [[ "$(uname -s)" != "Linux" ]]; then
+            error "This entrypoint is for Linux/WSL. Use devsetup-macos.sh on macOS."
+            exit 1
+        fi
+        if grep -qi microsoft /proc/version 2>/dev/null; then
+            OS="wsl"
+            PLATFORM_LABEL="Linux (WSL)"
+        else
+            OS="linux"
+            PLATFORM_LABEL="Linux"
+        fi
+    fi
+    ARCH="$(uname -m)"
+}
+
+platform_git_ok() { return 0; }
+
+platform_bootstrap_path() {
+    if [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
+        eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+    fi
+}
+
+platform_pkg_installed() {
+    local type="$1" pkg="$2"
+    case "$type" in
+        apt)               dpkg -s "$pkg" >/dev/null 2>&1 ;;
+        snap|snap-classic) has_cmd snap && snap list "$pkg" >/dev/null 2>&1 ;;
+        brew)              has_cmd brew && brew list --formula "$pkg" >/dev/null 2>&1 ;;
+        cask)              has_cmd brew && brew list --cask "$pkg" >/dev/null 2>&1 ;;
+        *)                 return 1 ;;
+    esac
+}
+
+# ── Installers ──────────────────────────────────────────────────────────────
+install_apt() {
+    local pkg="$1" name="$2"
+    if pkg_installed apt "$pkg"; then log_info "$name already installed"; return 0; fi
+    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] sudo apt-get install -y $pkg"; return 0; fi
+    info "Installing $name..."
+    if DEBIAN_FRONTEND=noninteractive run_sudo apt-get install -y "$pkg"; then
+        log_success "$name installed"; return 0
+    fi
+    log_error "apt-get install $pkg failed"
+    return 1
+}
+
+install_snap() {
+    local pkg="$1" name="$2" extra="${3:-}"
+    if pkg_installed snap "$pkg"; then log_info "$name already installed"; return 0; fi
+    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] sudo snap install $pkg $extra"; return 0; fi
+    info "Installing $name..."
+    # shellcheck disable=SC2086
+    if run_sudo snap install "$pkg" $extra; then
+        log_success "$name installed"; return 0
+    fi
+    log_error "snap install $pkg failed"
+    return 1
+}
+
+install_chrome() {
+    local url="$1"
+    if has_cmd google-chrome || has_cmd google-chrome-stable; then
+        log_info "Chrome already installed"; return 0
+    fi
+    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] download and install Chrome from $url"; return 0; fi
+    info "Installing Google Chrome..."
+    local dir deb
+    dir=$(mktemp -d) || { log_error "could not create a temp dir"; return 1; }
+    deb="$dir/chrome.deb"
+    if ! curl -fsSL "$url" -o "$deb"; then
+        rm -rf "$dir"; log_error "could not download Chrome"; return 1
+    fi
+    if DEBIAN_FRONTEND=noninteractive run_sudo apt-get install -y "$deb"; then
+        rm -rf "$dir"; log_success "Chrome installed"; return 0
+    fi
+    rm -rf "$dir"
+    log_error "could not install Chrome"
+    return 1
+}
+
+# ── Updates ─────────────────────────────────────────────────────────────────
+upd_apt() {
+    local pkg="$1" name="$2"
+    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] apt-get install --only-upgrade $pkg"; return 0; fi
+    info "Updating $name..."
+    if DEBIAN_FRONTEND=noninteractive run_sudo apt-get install --only-upgrade -y "$pkg" >/dev/null 2>&1; then
+        log_success "$name updated"; return 0
+    fi
+    log_error "could not update $pkg"; return 1
+}
+
+upd_snap() {
+    local pkg="$1" name="$2"
+    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] snap refresh $pkg"; return 0; fi
+    info "Updating $name..."
+    if run_sudo snap refresh "$pkg" >/dev/null 2>&1; then
+        log_success "$name updated"; return 0
+    fi
+    log_error "could not update $pkg"; return 1
+}
+
+upd_chrome() {
+    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] apt-get install --only-upgrade google-chrome-stable"; return 0; fi
+    info "Updating Google Chrome..."
+    if DEBIAN_FRONTEND=noninteractive run_sudo apt-get install --only-upgrade -y google-chrome-stable >/dev/null 2>&1; then
+        log_success "Chrome updated"; return 0
+    fi
+    log_error "could not update Chrome"; return 1
+}
+
+# ── Phase 0 preflight ───────────────────────────────────────────────────────
+platform_preflight() {
+    if [[ "$DRY_RUN" == "1" ]]; then
+        info "[dry-run] sudo apt-get update"
+        info "[dry-run] add third-party repositories for GitHub CLI, Kubernetes and HashiCorp"
+        if ! has_cmd apt-get; then
+            warn "apt-get was not found; a real run would stop here."
+        fi
+        return 0
+    fi
+
+    if ! has_cmd apt-get; then
+        error "This script supports Debian and Ubuntu (apt)."
+        exit 3
+    fi
+    success "apt-get present."
+
+    if has_cmd sudo && [[ "$(id -u)" != "0" ]]; then
+        info "Some installs need administrator rights. You will be asked once."
+        sudo -v || { error "sudo is required"; exit 3; }
+        # Keep the sudo timestamp fresh for the whole run.
+        while true; do sudo -n true; sleep 50; kill -0 "$$" 2>/dev/null || exit; done 2>/dev/null &
+    fi
+    info "Updating package lists..."
+    DEBIAN_FRONTEND=noninteractive run_sudo apt-get update >/dev/null 2>&1 || true
+    ensure_linux_repos
+}
+
+# Add an apt repository only if its signing key actually arrived. The previous
+# version wrote the .list file even when the key download failed, which leaves
+# apt permanently broken and never retries.
+add_apt_repo() {
+    local name="$1" key_url="$2" list_path="$3" list_line="$4"
+    local tmp keyring
+    if [[ -f "$list_path" ]]; then return 0; fi
+    tmp=$(mktemp) || { log_warn "could not create a temp file"; return 1; }
+    if ! curl -fsSL "$key_url" -o "$tmp" 2>/dev/null || [[ ! -s "$tmp" ]]; then
+        rm -f "$tmp"
+        log_warn "could not fetch the $name signing key, repository skipped"
+        return 1
+    fi
+    keyring="/etc/apt/keyrings/${name}.gpg"
+    run_sudo mkdir -p /etc/apt/keyrings
+    if ! run_sudo install -m 0644 "$tmp" "$keyring"; then
+        rm -f "$tmp"
+        log_warn "could not install the $name signing key"
+        return 1
+    fi
+    rm -f "$tmp"
+    if printf '%s\n' "$list_line" | run_sudo tee "$list_path" >/dev/null; then
+        log_success "$name apt repository added"
+        return 0
+    fi
+    log_warn "could not write $list_path"
+    return 1
+}
+
+ensure_linux_repos() {
+    local arch codename
+    arch=$(dpkg --print-architecture 2>/dev/null || printf 'amd64')
+    codename=$(. /etc/os-release 2>/dev/null && printf '%s' "${VERSION_CODENAME:-stable}")
+
+    add_apt_repo "githubcli" \
+        "https://cli.github.com/packages/githubcli-archive-keyring.gpg" \
+        "/etc/apt/sources.list.d/github-cli.list" \
+        "deb [arch=${arch} signed-by=/etc/apt/keyrings/githubcli.gpg] https://cli.github.com/packages stable main"
+
+    add_apt_repo "kubernetes" \
+        "https://pkgs.k8s.io/core:/stable:/v1.31/deb/Release.key" \
+        "/etc/apt/sources.list.d/kubernetes.list" \
+        "deb [signed-by=/etc/apt/keyrings/kubernetes.gpg] https://pkgs.k8s.io/core:/stable:/v1.31/deb/ /"
+
+    add_apt_repo "hashicorp" \
+        "https://apt.releases.hashicorp.com/gpg" \
+        "/etc/apt/sources.list.d/hashicorp.list" \
+        "deb [signed-by=/etc/apt/keyrings/hashicorp.gpg] https://apt.releases.hashicorp.com ${codename} main"
+
+    DEBIAN_FRONTEND=noninteractive run_sudo apt-get update >/dev/null 2>&1 || true
+}
+
+# ── Shell profile block ─────────────────────────────────────────────────────
+platform_shell_block() {
+    cat <<'BLOCK'
+eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv 2>/dev/null)"
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.bun/bin:$HOME/go/bin:$HOME/.jenv/bin:$PATH"
+export GOPATH="$HOME/go"
+
+# Node versions (instant, unlike nvm)
+if command -v fnm >/dev/null 2>&1; then
+  eval "$(fnm env --use-on-cd 2>/dev/null)"
+fi
+
+# Java versions
+if [ -d "$HOME/.jenv" ]; then
+  export PATH="$HOME/.jenv/bin:$PATH"
+  eval "$(jenv init -)"
+fi
+
+# zsh plugins installed by apt
+if [ -n "${ZSH_VERSION:-}" ]; then
+  [ -f /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh ] && \
+    source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+  [ -f /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ] && \
+    source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+  [ -d /usr/share/zsh-completions ] && fpath=(/usr/share/zsh-completions $fpath)
+fi
+
+# Prompt
+if command -v starship >/dev/null 2>&1; then
+  if [ -n "${ZSH_VERSION:-}" ]; then eval "$(starship init zsh)"; else eval "$(starship init bash)"; fi
+fi
+
+# fzf, zoxide, direnv
+if command -v fzf >/dev/null 2>&1; then
+  if [ -n "${ZSH_VERSION:-}" ]; then source <(fzf --zsh) 2>/dev/null || true; else source <(fzf --bash) 2>/dev/null || true; fi
+fi
+if command -v zoxide >/dev/null 2>&1; then
+  if [ -n "${ZSH_VERSION:-}" ]; then eval "$(zoxide init zsh)"; else eval "$(zoxide init bash)"; fi
+fi
+if command -v direnv >/dev/null 2>&1; then
+  if [ -n "${ZSH_VERSION:-}" ]; then eval "$(direnv hook zsh)"; else eval "$(direnv hook bash)"; fi
+fi
+
+# ── Aliases ──
+alias ll='ls -lah'
+alias ports='ss -tulpn'
+alias gs='git status -sb'
+alias gd='git diff'
+alias gl='git log --oneline --graph --decorate -20'
+alias dps='docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"'
+
+# cd into the workspace by short name:  c work
+c() {
+  if [ -z "${1:-}" ]; then
+    ls -1 "$HOME/developer" 2>/dev/null
+    return 0
+  fi
+  cd "$HOME/developer/$1" 2>/dev/null || echo "No such folder: $HOME/developer/$1"
+}
+
+# Local databases
+datastack() { ( cd "$HOME/developer/data-stack" && docker compose "$@" ); }
+BLOCK
+}
+
+platform_login_profile() {
+    case "${SHELL:-/bin/bash}" in
+        */zsh) printf '%s' "$HOME/.zshrc" ;;
+        *)     printf '%s' "$HOME/.bashrc" ;;
+    esac
+}
+
+# ── Actions ─────────────────────────────────────────────────────────────────
+platform_defaults() {
+    log_info "macOS-only tweaks skipped"
+    return 0
+}
+
+platform_cleanup() {
+    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] apt-get autoclean"; return 0; fi
+    info "Cleaning up..."
+    # Caches only. `autoremove` would uninstall packages, and this script
+    # promises never to remove anything.
+    run_sudo apt-get autoclean >/dev/null 2>&1 || true
+    log_success "Cleanup done"
+    return 0
+}
+
+platform_brewfile() {
+    log_warn "Brewfile snapshots are macOS-only"
+    return 1
+}
+
+# ── Post-install wiring ─────────────────────────────────────────────────────
+platform_post_install() {
+    local cap="$1"
+    case "$cap" in
+        git.lfs)
+            if has_cmd git-lfs && has_cmd git; then
+                git lfs install --skip-repo >/dev/null 2>&1 || true
+                log_success "Git LFS filters installed"
+            fi
+            ;;
+        git.delta)
+            if has_cmd delta && has_cmd git; then
+                if ! git config --global core.pager >/dev/null 2>&1; then
+                    git config --global core.pager delta
+                    git config --global interactive.diffFilter 'delta --color-only'
+                    git config --global delta.navigate true
+                    git config --global merge.conflictStyle zdiff3
+                    log_success "Git configured to use delta"
+                fi
+            fi
+            ;;
+        llm.ollama)
+            local waited=0
+            if has_cmd systemctl; then
+                run_sudo systemctl enable --now ollama >/dev/null 2>&1 || true
+            fi
+            while ! (has_cmd ollama && ollama list >/dev/null 2>&1); do
+                sleep 2
+                waited=$(( waited + 2 ))
+                if (( waited >= 30 )); then
+                    warn "Ollama is installed but not answering yet; model pulls may fail."
+                    break
+                fi
+            done
+            ;;
+    esac
+    return 0
+}
+
+# ── Revert plan ─────────────────────────────────────────────────────────────
+platform_revert_command() {
+    local cap="$1" type="$2" pkg="$3"
+    case "$type" in
+        apt)               printf 'sudo apt-get remove -y %s' "$pkg" ;;
+        snap|snap-classic) printf 'sudo snap remove %s' "$pkg" ;;
+        brew)              printf 'brew uninstall --formula %s' "$pkg" ;;
+        cask)              printf 'brew uninstall --cask %s' "$pkg" ;;
+        npm-g)             printf 'npm uninstall -g %s' "$pkg" ;;
+        uv-py)             printf 'uv python uninstall %s' "$pkg" ;;
+        fnm-node)          printf 'fnm uninstall %s' "$pkg" ;;
+        ollama-model)      printf 'ollama rm %s' "$pkg" ;;
+        action)            printf '# action: %s (no package to remove)' "$cap" ;;
+        script|script-tag|git-clone|manual|chrome)
+                           printf '# %s is managed by its own installer; remove it manually' "$cap" ;;
+        *)                 printf '# no revert command for %s' "$cap" ;;
+    esac
+}

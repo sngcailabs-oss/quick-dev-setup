@@ -1,0 +1,55 @@
+name: Feature request
+description: A tool, a phase, a platform or a workflow that is missing.
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of request
+      options:
+        - Add a tool to an existing phase
+        - Add a new phase
+        - Support a platform or package manager
+        - Improve the UI or wording
+        - Something else
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is the problem?
+      description: |
+        Describe the workflow that is awkward today, not the implementation.
+        "I have to install the database client by hand every time" beats
+        "add foo to phase 6".
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like it to do?
+    validations:
+      required: true
+
+  - type: input
+    id: tool
+    attributes:
+      label: If this is a tool, where does it live?
+      description: Homebrew formula, apt package, winget id, or project URL.
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Confirmations
+      options:
+        - label: This is not a request to remove or uninstall anything.
+          required: true
+        - label: I read the "Ways to contribute" section of CONTRIBUTING.md.
+          required: true

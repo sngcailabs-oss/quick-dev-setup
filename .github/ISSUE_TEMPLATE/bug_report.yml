@@ -1,0 +1,85 @@
+name: Bug report
+description: Something did not install, or the tool reported the wrong state.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before filing: run `devsetup --audit` and keep the log path printed at
+        the start of the run. Both are usually enough to find the cause.
+
+        Do **not** paste private keys, tokens or passwords.
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux (Debian/Ubuntu)
+        - WSL
+        - Windows 10
+        - Windows 11
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `./devsetup.sh --version`, or the tag you cloned.
+      placeholder: devsetup 1.0.0
+    validations:
+      required: true
+
+  - type: textarea
+    id: command
+    attributes:
+      label: Command you ran
+      render: shell
+      placeholder: ./devsetup.sh --preset standard --phase 3
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Include the phase, the item name and the exact error line.
+      render: shell
+    validations:
+      required: true
+
+  - type: textarea
+    id: audit
+    attributes:
+      label: Output of --audit
+      description: Paste the section for the affected phase.
+      render: shell
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Relevant log lines
+      description: |
+        From `~/.local/state/devsetup/setup-<timestamp>.log`
+        (`%LOCALAPPDATA%\devsetup` on Windows).
+      render: shell
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Confirmations
+      options:
+        - label: I did not run the script with sudo.
+          required: true
+        - label: I searched existing issues.
+          required: true

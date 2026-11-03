@@ -1,0 +1,894 @@
+# Developer Machine Setup
+
+> The detailed reference for [devsetup](README.md). New here? Read the
+> [README](README.md) first, then use this page for phases, platform
+> differences and troubleshooting.
+>
+> **Target:** a developer laptop, from factory-fresh to "I can clone the repo and run it"
+> **Runs on:** macOS · Linux (Debian/Ubuntu) · WSL · Windows 10/11
+> **Time:** 15–40 minutes, mostly download time. You can stop and resume at any point.
+
+---
+
+## Contents
+
+1. [What this solves](#what-this-solves)
+2. [The files](#the-files)
+3. [Quick start](#quick-start)
+4. [What a run looks like](#what-a-run-looks-like)
+5. [What it touches, and what it never touches](#what-it-touches-and-what-it-never-touches)
+6. [Re-running: the rules](#re-running-the-rules)
+7. [Phases in detail](#phases-in-detail)
+8. [Presets](#presets)
+9. [Command reference](#command-reference)
+10. [Removing what devsetup installed](#removing-what-devsetup-installed)
+11. [Moving a setup to another machine](#moving-a-setup-to-another-machine)
+12. [Checking a project](#checking-a-project)
+13. [After the script: manual steps](#after-the-script-manual-steps)
+14. [Troubleshooting](#troubleshooting)
+15. [Verification checklist](#verification-checklist)
+16. [Testing status](#testing-status)
+17. [Moving over from the old Ubuntu scripts](#moving-over-from-the-old-ubuntu-scripts)
+
+---
+
+## What this solves
+
+Setting up a developer machine from scratch usually means two days of:
+
+- "command not found" for tools you forgot you installed three laptops ago
+- a Python that won't compile because a build library is missing
+- a Node version that is one major behind what the repo expects
+- git commits authored as `user@MacBook.local` because nobody set an identity
+- an SSH key that exists but was never added to GitHub
+- a `.zshrc` that someone half-copied from a blog and no longer understands
+
+A list of `brew install` lines does not fix that. The failure is **not knowing what you have**, and not being able to install the rest later without reinstalling everything.
+
+This setup is built around four verbs:
+
+| Verb | Command | Answers |
+|---|---|---|
+| **setup** | `devsetup` | "get me working, I don't know what I need" |
+| **doctor** | `devsetup --audit` | "what's installed, what's missing" |
+| **profile** | `devsetup --export` | "same setup on my next machine" |
+| **project** | `devsetup --project` | "is this repo runnable here" |
+
+Everything is selective, idempotent, and resumable.
+
+---
+
+## The files
+
+```
+devsetup/
+├── devsetup.sh             compatibility dispatcher
+├── devsetup-macos.sh       macOS entrypoint
+├── devsetup-linux.sh       Linux / WSL entrypoint
+├── lib/
+│   ├── common.sh           catalog, phases, UI, state, presets
+│   ├── platform-macos.sh   CLT, Rosetta, Homebrew, keg-only tools
+│   └── platform-linux.sh   apt, snap, repositories, sudo
+├── devsetup.ps1            Windows 10/11       (PowerShell 5.1+)
+├── setup-guide.md          this file
+├── docs/
+│   └── catalog.md          per-OS capability reference (generated)
+└── tools/
+    ├── selftest.sh         runs on macOS and Linux
+    ├── selftest.ps1        runs on Windows
+    ├── check-parity.sh     compares the two catalogs
+    └── gen-catalog.sh      regenerates docs/catalog.md
+```
+
+`devsetup.sh` still works and dispatches to the right entrypoint. Both Bash
+scripts share the same phase numbers, capability keys, state format and profile
+file, so a profile written on a Mac can be applied on Linux or Windows.
+
+The platform layer is split because the shells, package managers and profile
+files genuinely differ. The catalog and UI are **not** forked: a new tool is
+still added in one place, which is what `tools/check-parity.sh` enforces.
+
+---
+
+## Quick start
+
+### macOS
+
+```sh
+chmod +x devsetup.sh devsetup-macos.sh devsetup-linux.sh
+./devsetup.sh            # dispatcher
+# or: ./devsetup-macos.sh
+```
+
+The script handles Xcode Command Line Tools (including the GUI dialog), Rosetta 2 on Apple Silicon, and Homebrew. The Homebrew installer is run interactively when sudo needs a password, instead of being forced into `NONINTERACTIVE` mode.
+
+### Linux / WSL
+
+```sh
+chmod +x devsetup.sh devsetup-macos.sh devsetup-linux.sh
+./devsetup.sh            # dispatcher
+# or: ./devsetup-linux.sh
+```
+
+Supports Debian and Ubuntu. Adds the GitHub CLI, Kubernetes and HashiCorp apt repositories itself. You are asked for your sudo password **once**, at the start.
+
+### Windows
+
+```powershell
+# If scripts are blocked for the session:
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+
+.\devsetup.ps1
+```
+
+Needs `winget` (App Installer, preinstalled on Windows 11 and updated Windows 10).
+
+### Before you trust it on a real machine
+
+Every script supports a full rehearsal:
+
+```sh
+./devsetup.sh --dry-run --yes      # prints every command it would run
+./devsetup.sh --audit              # read-only inventory of this machine
+./devsetup.sh --dry-run --yes --items shell.tree,shell.ripgrep
+./devsetup.sh --revert-plan        # commands that would remove what you have
+```
+
+```powershell
+.\devsetup.ps1 -DryRun -Yes
+.\devsetup.ps1 -Audit
+```
+
+---
+
+## What a run looks like
+
+### 1. The menu
+
+```
+  Developer machine setup   v1.0.0
+  macOS · arm64 · Homebrew checked during setup
+
+  What do you want to do?
+
+   1  Set up this machine            guided, safe, recommended
+   2  Check what is installed        read-only, changes nothing
+   3  Update installed tools         pick which ones, no removals
+   4  Finish or repair               retry what failed or was skipped
+   5  Check project needs            run inside a repo
+   6  Save my setup                  one file, for your next machine
+   7  Apply a saved setup            from a profile file
+   8  Advanced                       one phase, dry-run, reset
+```
+
+Beginners press Enter. Everyone else has a verb.
+
+### 2. How much do you want
+
+```
+   1  Starter     ~3.5 GB   essentials only, best for a first machine
+   2  Standard    ~7 GB     adds Java, databases, an IDE   (recommended)
+   3  Full        ~9 GB     everything except local AI models
+   4  AI          ~16 GB    Standard plus local language models
+   5  Custom      pick every item yourself
+```
+
+This only sets the starting selection. You can still change any item afterwards.
+
+### 3. The phase screen
+
+```
+  Phase 2 of 10 · Git and GitHub
+  Clone a repo, commit as yourself, push to GitHub with no password.
+
+   1 [ok] Git             REQUIRED    40 MB  newer than the copy Apple ships
+   2 [ok] Git identity    REQUIRED     0 MB  set your name and email once
+   3 [x]  GitHub CLI                  30 MB  login, open PRs, read issues
+   4 [x]  delta                        5 MB  side-by-side diffs you can read
+   5 [ ]  Git LFS                      5 MB  keep big binaries out of history
+
+  [ok] installed   [x] will install   [ ] skipped   [--] not on this OS
+
+  Add items    type the numbers:   3   ·   3 7   ·   3,7
+  Remove one   minus in front:     -3
+  all = everything   ·   none = nothing   ·   enter = install the ticked ones
+  skip = skip this phase   ·   ? = help   ·   q = save and quit
+
+  Selected 2 item(s), about 35 MB
+```
+
+Keys:
+
+| Input | Effect |
+|---|---|
+| `enter` | install what is ticked |
+| `3` | add item 3 |
+| `3 7` or `3,7` | add several |
+| `-3` | remove item 3 |
+| `all` | select everything not yet installed |
+| `none` | clear the selection |
+| `skip` | skip this entire phase, remembered for future runs |
+| `?` | help |
+| `q` | save and quit; run again to continue |
+
+Numbers **add**. They never toggle: typing the number of something already ticked leaves it ticked, so "pick these three" behaves the way you expect. To drop one, prefix it with `-`.
+
+There is no way to untick an installed item — it shows `[ok]`, is refused if you type its number, and is never removed. Use **update** for those.
+
+Why numbers rather than arrow keys: the same interaction works in zsh, bash, over SSH, and in PowerShell, and it can be tested by piping stdin. An arrow-key TUI would need three separate implementations that quietly drift apart.
+
+### 4. Confirmation, progress, summary
+
+```
+  Install 2 item(s), about 35 MB? [Y/n]
+
+  (1/2) GitHub CLI
+OK  GitHub CLI installed
+  (2/2) delta
+OK  delta installed
+```
+
+The run ends with a progress table, a health summary, any failures with retry instructions, and copy-paste next steps.
+
+---
+
+## What it touches, and what it never touches
+
+**Creates**
+
+| Path | Purpose |
+|---|---|
+| `~/.local/state/devsetup/` (`%LOCALAPPDATA%\devsetup` on Windows) | Progress, logs, your profile |
+| `~/developer/` (`~/dev` on Windows) | Workspace folders |
+| `~/developer/data-stack/docker-compose.yml` | Local database stack |
+| `~/developer/Brewfile` (`winget-apps.json`) | Reproducible snapshot |
+
+**Edits, with a backup taken first**
+
+| Path | Change |
+|---|---|
+| `~/.zshrc` (or `.bash_profile`/`.bashrc` when `$SHELL` is bash) / PowerShell profile | One block between `# >>> devsetup >>>` markers |
+| `git config --global` | `user.name`, `user.email`, delta pager, `pull.rebase` |
+| macOS `defaults` | Only the items you tick in Phase 10 |
+
+**Never**
+
+- deletes a file of yours
+- uninstalls or downgrades anything (cleanup clears *caches* only, never `autoremove`)
+- edits a dotfile outside the marked block
+- replaces a symlinked dotfile (`~/.zshrc -> ~/dotfiles/zshrc` is written *through*, not over)
+- overwrites an existing SSH key
+- persists anything during `--dry-run`, including `--reset`
+- sends your data anywhere
+
+**Never run it with `sudo`.** It refuses: run as your normal user and let it ask for
+elevation where a package manager needs it. Running the whole script as root would
+put your dotfiles, SSH key and npm globals under `/root` instead of your account.
+
+---
+
+## Re-running: the rules
+
+The state file is the whole trick. Every behaviour below follows from it.
+
+| Situation | Behaviour |
+|---|---|
+| Item already installed | `[ok]`, cannot be toggled, never reinstalled |
+| Everything in a phase already installed | says so and marks the phase done, no skip prompt |
+| You unticked it last run | stays unticked, no nagging |
+| You raised the preset later | phases re-open for the items that are now in scope |
+| You pressed `skip` on a phase | phase is hidden from future runs until `--reset` |
+| An install failed | phase marked `FAILED`, item stays selected, next run retries it |
+| You pressed `q` mid-run | everything before that point is saved |
+| You deleted a tool after installing | `--verify` notices and re-queues the phase |
+| You ran `--dry-run` | no state, log, profile or shell edit is written |
+| You asked for `--revert-plan` | commands are printed; nothing is removed |
+
+```sh
+./devsetup.sh --status     # what is done
+./devsetup.sh --verify     # re-check done phases against reality
+./devsetup.sh --audit      # every item: installed / missing / skipped
+./devsetup.sh --reset       # forget progress, keep the tools
+```
+
+---
+
+## Updating what you already have
+
+Install mode only ever adds. Updating is a separate screen, because "update" is a different question: everything is already installed, and you usually want three of forty.
+
+```sh
+./devsetup.sh --update
+```
+
+```
+  Update installed tools
+  Only tools already on this machine are listed. Nothing is ever removed.
+
+   1 [ ]  fzf                          up to date
+   2 [ ]  eza                          up to date
+   9 [x]  tmux                         update available
+  15 [x]  Git                          update available
+
+  [x] will update   [ ] left alone
+
+  Add items    type the numbers:   3   ·   3 7   ·   3,7
+  Remove one   minus in front:     -3
+  all = everything   ·   none = nothing   ·   enter = update the ticked ones
+  ? = help   ·   q = quit without changing anything
+
+  2 with updates known, 2 selected
+```
+
+What it does:
+
+- Lists **only installed** tools that this script knows how to upgrade.
+- **Pre-ticks** the ones with a known newer version (`brew outdated`, `apt list --upgradable`, `snap refresh --list`). Everything else is left alone until you ask for it.
+- Asking for a specific few is the normal case: `none`, then the numbers you want.
+- Never removes, never downgrades.
+
+| Backend | Update command |
+|---|---|
+| Shell-script installer | re-runs the same installer (that is how it updates) |
+| Tag-pinned installer | resolves the newest release tag, then re-runs |
+| Homebrew formula | `brew upgrade <pkg>` |
+| Homebrew cask | `brew upgrade --cask <pkg>` |
+| apt | `apt-get install --only-upgrade <pkg>` |
+| snap | `snap refresh <pkg>` |
+| npm global | `npm install -g <pkg>@latest` |
+| uv Python | `uv python upgrade <ver>` |
+| fnm Node | `fnm install <ver>` |
+| Ollama model | `ollama pull <model>` |
+| winget | `winget upgrade --id <id>` |
+
+Tools installed from a repo installer are pinned to a **release tag**, not a branch.
+The tag is recorded in the state file, so `--update` can compare it with the newest
+release and move you forward deliberately. If the tag cannot be resolved, the install
+fails loudly rather than silently falling back to `master`.
+
+Git clones and the manual path (jcode on Linux) are not listed, because there is no
+trustworthy version to compare.
+
+`--update --yes` updates only the ones it already knows are outdated, and nothing else.
+
+---
+
+## Phases in detail
+
+Sizes are approximate download sizes. `req` means always included.
+
+### Phase 0 — Ready to install
+
+macOS: Xcode Command Line Tools (~1.5 GB), Rosetta 2 on Apple Silicon (~500 MB), Homebrew.
+Linux: apt, sudo check, third-party repositories (GitHub CLI, Kubernetes, HashiCorp).
+Windows: winget check, Git.
+
+There is no selection here. Without this, nothing else can install.
+
+> The macOS Command Line Tools installer is a GUI dialog. The script launches it, polls until it completes, and only then continues — no "please re-run the script" dance.
+
+### Phase 1 — Comfortable terminal (~120 MB)
+
+| Tool | Size | Tier | What it gives you |
+|---|---|---|---|
+| Starship | 10 MB | 1 | prompt with git status and language versions |
+| fzf | 3 MB | 1 | `Ctrl-R` fuzzy history, fuzzy file picking |
+| eza | 3 MB | 1 | `ls` with icons and colours |
+| bat | 5 MB | 1 | `cat` with syntax highlighting |
+| ripgrep | 3 MB | 1 | `rg`, fast text search |
+| fd | 2 MB | 1 | fast, friendly `find` |
+| tree | 1 MB | 1 | directory trees |
+| jq | 2 MB | 1 | JSON |
+| htop | 1 MB | 1 | process viewer |
+| tldr | 5 MB | 1 | example-first man pages |
+| tmux | 1 MB | 1 | sessions that survive a disconnect |
+| zoxide | 1 MB | 1 | `z` jumps to frequent folders |
+| wget | 5 MB | 1 | downloads |
+| yq | 12 MB | 2 | YAML |
+| direnv | 3 MB | 2 | per-folder env files |
+| zsh-autosuggestions | 1 MB | 1 | history ghost text |
+| zsh-syntax-highlighting | 1 MB | 1 | colours as you type |
+| zsh-completions | 2 MB | 2 | more tab completions |
+
+Not on Windows: `htop`, `tmux`, `wget` (use `curl.exe`), and the three zsh plugins — PowerShell predicts and completes on its own.
+
+### Phase 2 — Git and GitHub (~100 MB)
+
+| Tool | Size | Tier | Note |
+|---|---|---|---|
+| Git | 40 MB | req | newer than the copy Apple ships |
+| Git identity | — | req | prompts for name and email |
+| SSH key | — | req | Ed25519, printed for you to paste into GitHub |
+| GitHub CLI | 30 MB | 1 | `gh auth login` |
+| delta | 5 MB | 1 | readable diffs |
+| Git LFS | 5 MB | 2 | large binaries |
+| pre-commit | 10 MB | 2 | linters before commit |
+| GnuPG | 10 MB | 3 | commit signing |
+
+Identity and the SSH key live here, not at the end, so you can clone on day one.
+
+### Phase 3 — Languages (~800 MB)
+
+| Tool | Size | Tier | Note |
+|---|---|---|---|
+| uv | 15 MB | req | Python versions and venvs, no compiling |
+| Python 3.12 | 60 MB | req | installed by uv |
+| fnm | 5 MB | req | Node version manager |
+| Node.js 22 LTS | 70 MB | req | installed by fnm |
+| OpenJDK 21 | 300 MB | 2 | current Java LTS |
+| jenv | 1 MB | 2 | switch Java per project (macOS/Linux) |
+| Go | 200 MB | 2 | official snap on Linux, Homebrew on macOS (distro apt Go is often a major behind) |
+| Bun | 40 MB | 2 | JS runtime and package manager |
+| pyenv | 600 MB | 3 | only if a repo needs an older Python |
+| Rust | 700 MB | 3 | rustup |
+
+`uv` replaces `pyenv` for the normal case because it downloads a prebuilt Python in seconds. `pyenv` stays available for repositories pinned to something old.
+
+### Phase 4 — Node.js and AI agents (~175 MB)
+
+| Tool | Size | Tier | Install path |
+|---|---|---|---|
+| pnpm | 10 MB | 1 | package manager |
+| TypeScript | 10 MB | 1 | `tsc` |
+| ts-node | 5 MB | 2 | run TS directly |
+| Claude Code | 30 MB | 2 | npm `@anthropic-ai/claude-code` |
+| Codex CLI | 30 MB | 2 | npm `@openai/codex` |
+| OpenCode | 40 MB | 2 | npm `opencode-ai` (binary `opencode`) |
+| jcode | 30 MB | 2 | macOS: `brew tap 1jehuang/jcode`; Linux/Windows: manual |
+| Copilot CLI | 20 MB | 3 | npm `@github/copilot` |
+
+`jcode` is the one tool with no package entry on Linux or Windows, so the script prints the install instruction and asks you to confirm rather than guessing a download URL. `--verify` re-checks it on the next run.
+
+### Phase 5 — Containers, Kubernetes and cloud (~1.6 GB)
+
+| Tool | Size | Tier | Note |
+|---|---|---|---|
+| OrbStack | 250 MB | req | macOS; Docker + Linux VMs, much lighter than Docker Desktop |
+| Docker Desktop | 1.2 GB | 3 | alternative, needs a paid licence at larger companies |
+| kubectl | 60 MB | 2 | |
+| Helm | 20 MB | 2 | |
+| lazydocker | 15 MB | 2 | terminal UI for containers |
+| AWS CLI | 60 MB | 2 | official v2 snap on Linux, Homebrew on macOS (distro apt ships v1) |
+| k9s | 40 MB | 3 | terminal UI for Kubernetes |
+| Terraform | 90 MB | 3 | |
+| flyctl | 40 MB | 3 | |
+| Google Cloud SDK | 500 MB | 3 | |
+| Azure CLI | 400 MB | 3 | |
+
+On Windows, OrbStack does not exist; Docker Desktop is the default and now tier 1. On Linux, `docker.io` from apt is used instead of either.
+
+### Phase 6 — Databases and local HTTPS (~180 MB)
+
+| Tool | Size | Tier | Note |
+|---|---|---|---|
+| PostgreSQL client | 5 MB | 2 | `psql` |
+| redis-cli | 10 MB | 2 | |
+| pgcli | 15 MB | 2 | `psql` with autocomplete |
+| mkcert | 5 MB | 2 | trusted `https://localhost` |
+| NSS tools | 3 MB | 2 | lets Chrome trust mkcert |
+| TablePlus | 150 MB | 2 | database GUI (macOS/Windows) |
+
+### Phase 7 — Editors and apps (~3 GB)
+
+| App | Size | Tier | Note |
+|---|---|---|---|
+| Google Chrome | 250 MB | 1 | |
+| VS Code | 350 MB | 1 | |
+| Warp | 150 MB | 1 | macOS terminal |
+| Raycast | 100 MB | 1 | launcher, clipboard history (macOS) |
+| IntelliJ IDEA CE | 1200 MB | 2 | Java and Kotlin |
+| iTerm2 | 50 MB | 2 | macOS |
+| Obsidian | 200 MB | 3 | architecture notes |
+| Postman | 250 MB | 3 | API testing |
+| Stats | 15 MB | 3 | menu bar system monitor (macOS) |
+| Rectangle | 15 MB | 3 | window snapping (macOS; Windows has FancyZones) |
+| AltTab | 10 MB | 3 | window switcher (macOS; built into Windows) |
+| DBeaver CE | 400 MB | 3 | universal database GUI (Linux/Windows; TablePlus covers macOS) |
+| Ulauncher | 20 MB | 3 | keyboard launcher (Linux; Raycast covers macOS) |
+| mas | 5 MB | 3 | Mac App Store CLI (macOS) |
+| SwiftLint | 20 MB | 3 | Swift linting (macOS) |
+| xcbeautify | 5 MB | 3 | readable `xcodebuild` output (macOS) |
+
+The catalog does not force one tool per task across operating systems. Where the
+best choice differs, one capability key resolves to the native pick: Homebrew's
+current Go and AWS CLI v2 on macOS, the official Go and AWS CLI snaps on Linux,
+DBeaver on Linux/Windows, TablePlus on macOS, Ulauncher on Linux and Raycast on
+macOS. Windows substitutes PowerToys/Windows Terminal for Warp, Raycast and
+iTerm2, which are not available there.
+
+### Phase 8 — Local AI models (~7 GB, preset `ai` only)
+
+| Item | Size |
+|---|---|
+| Ollama | 500 MB |
+| Qwen2.5 Coder 7B | 4.7 GB |
+| Llama 3.2 3B | 2 GB |
+| nomic-embed-text | 274 MB |
+
+### Phase 9 — Workspace and shell profile
+
+| Item | Tier | What it does |
+|---|---|---|
+| Workspace folders | req | `~/developer/{personal,work,open-source,data-stack,ai-experiments,automation,playground}` |
+| Local data stack | 2 | Postgres 16, MySQL 8, MariaDB 11, Redis 7, Chroma |
+| Shell profile | req | PATH, prompt, aliases, `c`, `datastack` |
+| Snapshot | 3 | Brewfile / winget JSON for rebuilding elsewhere |
+
+The data stack uses ports 5432, 3306, 3307, 6379 and 8000, all bound to **127.0.0.1**
+so they are not reachable from the network, all with health checks and named volumes.
+
+### Phase 10 — Finishing touches
+
+| Item | Tier | What it does |
+|---|---|---|
+| Trust the local CA | 2 | `mkcert -install` |
+| macOS tweaks | 3 | see the revert table below |
+| Cleanup | 1 | clears package caches and old temp files |
+
+---
+
+## Presets
+
+| Preset | Phases included | Download | Who it is for |
+|---|---|---|---|
+| `starter` | everything tagged tier 1 + required | ~3.5 GB | first machine, web or backend work |
+| `standard` | + tier 2 | ~7 GB | day-to-day senior developer |
+| `full` | + tier 3 | ~9 GB | maximum toolchain, no local models |
+| `ai` | + tier 4 | ~16 GB | local language models |
+| `custom` | required items only | — | you want to pick everything |
+
+---
+
+## Command reference
+
+| Task | macOS / Linux | Windows |
+|---|---|---|
+| Guided setup | `./devsetup.sh` | `.\devsetup.ps1` |
+| Rehearse | `--dry-run` | `-DryRun` |
+| Inventory | `--audit` | `-Audit` |
+| Update installed tools | `--update` | `-Update` |
+| Progress | `--status` | `-Status` |
+| Re-check done phases | `--verify` | `-Verify` |
+| One phase | `--phase 3` | `-Phase 3` |
+| Only some capabilities | `--items shell.tree,shell.ripgrep` | — |
+| Print removal commands | `--revert-plan` | — |
+| Choose a preset | `--preset standard` | `-Preset standard` |
+| Project check | `--project .` | `-Project .` |
+| Save profile | `--export [file]` | `-Export [file]` |
+| Apply profile | `--import <file>` | `-Import <file>` |
+| Validate the catalog | `--selfcheck` | — |
+| Version | `--version` | — |
+| Forget progress | `--reset` | `-Reset` |
+| No prompts | `-y` / `--yes` | `-Yes` |
+| Help | `--help` | `-Help` |
+
+Exit codes: `0` done · `1` something failed to install · `3` prerequisites missing ·
+`4` a project's requirements are missing (from `--project`). The exit code is real:
+a run with failures exits non-zero, so `devsetup --project && make dev` behaves.
+
+Useful combinations:
+
+```sh
+./devsetup.sh --dry-run --preset ai        # see the AI plan, install nothing
+./devsetup.sh --phase 3                    # just JavaScript tooling today
+./devsetup.sh --import team-profile.tsv    # match the rest of the team
+./devsetup.sh --yes --preset standard      # unattended, in a bootstrap script
+./devsetup.sh --dry-run --yes --items shell.tree,shell.ripgrep
+./devsetup.sh --phase 1 --yes --items shell.tree,shell.ripgrep
+```
+
+`--phase` runs Phase 0 first (CLT, Rosetta, Homebrew). On a machine with no
+terminal attached it refuses unless `--yes` is also given, so a pipeline cannot
+silently skip the confirmation.
+
+---
+
+## Removing what devsetup installed
+
+`devsetup` never uninstalls anything. If you need to undo a test run, ask it for
+the exact commands:
+
+```sh
+./devsetup.sh --revert-plan
+```
+
+The plan is read-only. It asks the package manager (`brew list`, `apt`, `snap`,
+`npm ls -g`) whether a package is really installed, so a tool that merely exists
+on the machine — Apple's `/usr/bin/jq`, for example — is not listed. Script
+installers and GUI apps are left for you to remove deliberately.
+
+State and logs can be cleared independently:
+
+```sh
+rm -rf ~/.local/state/devsetup     # progress, logs and the saved profile
+```
+
+That does not remove a single package.
+
+---
+
+## Moving a setup to another machine
+
+`--export` writes a profile listing every capability and whether you took it:
+
+```
+# devsetup profile v1
+# os	macOS
+# preset	standard
+# created	2026-11-03 17:04:11
+# ver	1.0.0
+capability	selected
+shell.starship	1
+lang.node22	1
+app.warp	0
+```
+
+The keys are capability names, not package names, so a Mac profile applies to Windows and Linux directly. `app.warp` simply shows as unavailable there.
+
+```sh
+./devsetup.sh --export ~/dotfiles/devsetup.tsv
+./devsetup.sh --import ~/dotfiles/devsetup.tsv
+```
+
+Half the value is the team case: commit the profile next to the repo, and onboarding is one command.
+
+---
+
+## Checking a project
+
+```sh
+cd ~/work/some-repo
+./devsetup.sh --project
+```
+
+```
+  What this project needs   .
+  Node project detected (package.json)
+  Docker Compose file found
+  Git repository
+
+  ok lang.node22
+  ok ops.orbstack
+  .. lang.python312  missing
+```
+
+Read-only. It recognises `package.json`, `pyproject.toml`, `.nvmrc`, `.python-version`, `Dockerfile`, compose files and `.git`.
+
+---
+
+## After the script: manual steps
+
+### All platforms
+
+```sh
+gh auth login                                  # HTTPS, browser
+cat ~/.ssh/id_ed25519.pub                      # paste into GitHub → Settings → SSH keys
+cd ~/developer/data-stack && docker compose up -d
+```
+
+Test the setup:
+
+```sh
+git clone git@github.com:<you>/<something>.git
+node -v      # v22.x
+python3 -V   # 3.12.x
+```
+
+### macOS
+
+1. Open **OrbStack** once so it starts its daemon.
+2. If Phase 10 ran `mkcert -install`, approve the certificate in Keychain when prompted.
+3. First launch of anything downloaded by `brew` may show a Gatekeeper prompt — allow it.
+4. VS Code extensions:
+
+```sh
+code --install-extension ms-python.python
+code --install-extension dbaeumer.vscode-eslint
+code --install-extension esbenp.prettier-vscode
+code --install-extension bradlc.vscode-tailwindcss
+code --install-extension eamodio.gitlens
+```
+
+### Windows
+
+1. Start **Docker Desktop** once and accept the WSL2 backend prompt.
+2. Allow the `mkcert` certificate when Windows asks.
+3. Some `winget` packages raise a UAC prompt; that is normal.
+4. `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` if scripts stay blocked after the first run.
+
+### Linux
+
+1. Log out and back in if Docker was installed (group membership).
+2. `sudo systemctl enable --now docker`.
+
+### Database connection details
+
+| Engine | Host | Port | User | Password | Database |
+|---|---|---|---|---|---|
+| PostgreSQL | localhost | 5432 | `dev_user` | `dev_password` | `dev_database` |
+| MySQL | localhost | 3306 | `root` | `root_password` | `dev_db` |
+| MariaDB | localhost | 3307 | `root` | `root_password` | `maria_db` |
+| Redis | localhost | 6379 | — | — | — |
+| Chroma | localhost | 8000 | — | — | — |
+
+### macOS tweaks in Phase 10, and how to undo them
+
+| Setting | Value | Revert |
+|---|---|---|
+| Key repeat | fast (`KeyRepeat 2`, `InitialKeyRepeat 15`) | `defaults delete NSGlobalDomain KeyRepeat; defaults delete NSGlobalDomain InitialKeyRepeat` |
+| Finder shows hidden files | on | `defaults write com.apple.finder AppleShowAllFiles -bool false; killall Finder` |
+| Screenshots to `~/Desktop` | explicit | `defaults delete com.apple.screencapture location` |
+| Dock autohides | on | `defaults write com.apple.dock autohide -bool false; killall Dock` |
+
+Nothing here changes unless you tick it.
+
+---
+
+## Troubleshooting
+
+### "Xcode Command Line Tools dialog keeps appearing" (macOS)
+
+The script waits for the dialog and continues on its own. If you closed it, run `xcode-select --install` manually and start the script again.
+
+### "brew: command not found" right after install (macOS)
+
+Apple Silicon uses `/opt/homebrew`, Intel uses `/usr/local`. The script resolves the prefix itself; your open terminal does not. Open a new terminal, or `eval "$(/opt/homebrew/bin/brew shellenv)"`.
+
+### "fnm: command not found"
+
+A new terminal is needed, or `source ~/.zshrc`. The script also has to run `fnm env` for the *current* shell, which it does before Phase 4.
+
+### `pyenv install` fails
+
+Only relevant if you selected it. Install the build libraries: `brew install openssl readline sqlite3 xz zlib tcl-tk` (macOS) or `sudo apt install build-essential libssl-dev zlib1g-dev libreadline-dev zlib1g-dev libsqlite3-dev`. In practice, prefer `uv python install` — it downloads a prebuilt interpreter and skips compiling entirely.
+
+### "Docker daemon not running"
+
+macOS: open OrbStack or Docker Desktop once. Linux: `sudo systemctl start docker`. Windows: start Docker Desktop and wait for the whale icon to stop animating.
+
+### Port 5432 already in use
+
+A local Postgres is running (`brew services list` / `sudo systemctl status postgresql`). Either stop it or change the port mapping in `~/developer/data-stack/docker-compose.yml`.
+
+### "cannot be opened because the developer cannot be verified" (macOS)
+
+`xattr -dr com.apple.quarantine /Applications/<App>.app`, or allow it in System Settings → Privacy & Security.
+
+### winget exits with `-1978335189`
+
+That is "already installed". The script treats it as success.
+
+### A phase is marked DONE but a tool is missing
+
+`./devsetup.sh --verify` re-checks every done phase and re-queues the ones that no longer match reality.
+
+### Everything is broken, start over
+
+`./devsetup.sh --reset` clears progress only. It never uninstalls anything.
+
+### Where are the logs
+
+`~/.local/state/devsetup/setup-<timestamp>.log` — `%LOCALAPPDATA%\devsetup` on Windows.
+
+---
+
+## Verification checklist
+
+After the run:
+
+- [ ] `devsetup --audit` shows nothing missing that you wanted
+- [ ] `source ~/.zshrc` works with no errors
+- [ ] `node -v` → v22.x
+- [ ] `python3 -V` → 3.12.x
+- [ ] `java -version` → 21 (if selected)
+- [ ] `git config --global user.email` returns your address
+- [ ] `gh auth status` shows you logged in
+- [ ] SSH key added to GitHub, `ssh -T git@github.com` greets you
+- [ ] `docker ps` works
+- [ ] `cd ~/developer/data-stack && docker compose up -d` starts five containers
+- [ ] `claude --version`, `codex --version`, `opencode --version` (if selected)
+- [ ] `ollama list` shows your models (preset `ai` only)
+
+---
+
+## Testing status
+
+Be honest about what has been exercised where.
+
+| Script | Validated on | Notes |
+|---|---|---|
+| `devsetup.sh`, `devsetup-macos.sh`, `devsetup-linux.sh` | macOS 27 arm64 and Linux (via the resolver override) — `bash -n`, `--selfcheck`, `--audit`, `--status`, `--dry-run --yes` for every preset, `--items`, `--revert-plan`, and a sandboxed install with a fake Homebrew | The Xcode GUI dialog, Rosetta install and sudo password still need a human at the keyboard |
+| `tools/selftest.sh` | 51 assertions pass on macOS 27 arm64: presets, flag order, inert dry-run (no state/log/profile), `--items`, `--revert-plan`, phase headings, out-of-scope wording, per-OS tool picks, catalog-reference freshness, dotfile idempotency, symlinks, unbalanced markers, preset escalation, exit codes, resolver per platform | Real package-manager installs use a fake `brew`; CI performs a real `tree` + `ripgrep` install and removal |
+| `tools/selftest.ps1` | 22 assertions pass under `pwsh` 7.4 on Linux: parse, dispatch, dry-run inertness, block idempotency, import overrides, catalog integrity, project exit codes | Not yet run on Windows PowerShell 5.1, and winget installs are skipped where winget is absent |
+| `tools/check-parity.sh` | Verified: both catalogs expose the same 88 capability keys | Only compares keys, not packages or checks |
+| `devsetup.ps1` | **not executed** | Written against PowerShell 5.1 syntax but no Windows host or `pwsh` was available. Treat as beta until `-DryRun -Yes` passes on a real machine |
+
+Before relying on either:
+
+```sh
+./devsetup.sh --dry-run --yes && ./devsetup.sh --audit
+```
+
+```powershell
+.\devsetup.ps1 -DryRun -Yes; .\devsetup.ps1 -Audit
+```
+
+If a package ID or a check expression is wrong, the symptom is a clean, named failure in the summary — not a half-installed machine.
+
+---
+
+## Verify on your own machine
+
+Both harnesses run in a throwaway home and state directory. They do not touch
+your dotfiles, your saved progress, or your installed packages, and they install
+nothing.
+
+**macOS and Linux**
+
+```sh
+./tools/selftest.sh
+```
+
+On a Mac this also checks the Homebrew resolver (a cask and a formula appear in
+the dry run, and `apt`/`snap` never do), whether the Xcode Command Line Tools are
+present, and whether Rosetta is installed on Apple Silicon.
+
+**Windows**
+
+```powershell
+.\tools\selftest.ps1
+```
+
+Checks the script parses, that every preset dry-runs without writing state, that
+the profile block is idempotent, that `-Import` actually changes selections, that
+the catalog is complete, and that `-Project` returns the right exit code.
+
+To exercise the Windows harness without a Windows machine, `pwsh` runs on Linux:
+
+```sh
+curl -fsSL -o pwsh.tar.gz https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/powershell-7.4.6-linux-x64.tar.gz
+mkdir -p pwsh && tar -xzf pwsh.tar.gz -C pwsh && chmod +x pwsh/pwsh
+./pwsh/pwsh -NoProfile -File tools/selftest.ps1
+```
+
+That validates the logic, not the platform: winget, the PowerShell profile path
+and the Windows-specific checks still need one real run on Windows.
+
+---
+
+## Moving over from the old Ubuntu scripts
+
+`ubuntu-setup-interactive-k3.sh` and its `-fixed` variant still work. They are left untouched.
+
+What changed in moving to `devsetup.sh`:
+
+| Old | New | Why |
+|---|---|---|
+| Raw-mode arrow-key TUI | Numeric checklist | Identical on macOS, Linux, SSH and PowerShell; testable by piping stdin |
+| Per-OS item arrays | One catalog + resolver | Behaviour cannot drift between platforms |
+| `sed -i` on the state file | grep + rewrite | BSD `sed` needs `-i ''`; GNU rejects it |
+| `~/developer/...` per script | Capability keys | A profile written on one OS applies on the others |
+| `-y` = install everything | `-y` = use the chosen preset | Safer default for a first run |
+| No dry run | `--dry-run` | Rehearse before touching the machine |
+| `zshrc` overwritten | Managed block | Your existing config survives |
+| Phase 10 config | Phases 2 and 9 | Identity and SSH exist before you need to clone |
+
+Everything from the old script that was worth keeping — the data stack, delta as the pager, the `c` navigation helper, the presets by tier — is still here.
+
+---
+
+## Project files
+
+| File | What it is |
+|---|---|
+| [README.md](README.md) | what the project is, quick start, commands |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | how to add a tool or a phase, house rules |
+| [CHANGELOG.md](CHANGELOG.md) | what changed in each release |
+| [SECURITY.md](SECURITY.md) | threat model and how to report an issue |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | community expectations |
+| `tools/selftest.sh`, `tools/selftest.ps1` | the test harnesses |
+| `tools/check-parity.sh` | catalog drift check |
+| [docs/catalog.md](docs/catalog.md) | every capability and the package each OS uses |
+| `tools/gen-catalog.sh` | regenerates the catalog reference |
+
+Released under the [MIT licence](LICENSE).

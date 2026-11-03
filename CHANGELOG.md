@@ -1,0 +1,125 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
+this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+Nothing yet.
+
+## [1.0.0] - 2026-11-03
+
+First release of the cross-platform rewrite. The previous artefact was a set of
+one-shot Ubuntu scripts plus a monolithic macOS guide; both remain in the parent
+repository and are untouched.
+
+### Added
+
+- `devsetup.sh` for macOS, Linux and WSL, and `devsetup.ps1` for Windows, sharing
+  the same phase numbers, capability keys, state format and profile format.
+- Eleven phases, from preflight through to a health report, grouped by what they
+  let you do rather than by package manager.
+- Five presets (`starter`, `standard`, `full`, `ai`, `custom`) backed by tiers on
+  every item, so a first-time machine and a fully loaded one use the same UI.
+- Numeric checklist: numbers add, `-3` removes, `all`/`none`/`skip`/`?`/`q`.
+  Chosen over an arrow-key TUI so the same interaction works in zsh, bash, over
+  SSH and in PowerShell, and so it can be tested by piping stdin.
+- Update mode as a separate screen: lists only installed, upgradable tools,
+  pre-ticks what it knows is outdated, and updates only what you select.
+- `--audit` inventory, `--project` requirement check against a repo, portable
+  profile `--export`/`--import`, `--selfcheck` catalog validation.
+- `--dry-run` that changes nothing, including saved progress.
+- `tools/selftest.sh` (macOS/Linux) and `tools/selftest.ps1` (Windows) harnesses
+  that run in a throwaway home and install nothing.
+- `tools/check-parity.sh` to keep the two catalogs from drifting.
+- Tag-pinned repo installers: a release tag is resolved and recorded, and update
+  compares it, rather than tracking a moving branch.
+- `devsetup-macos.sh` and `devsetup-linux.sh` entrypoints, with the shared engine
+  in `lib/common.sh` and the OS-specific code in `lib/platform-macos.sh` and
+  `lib/platform-linux.sh`. `devsetup.sh` remains as a dispatcher.
+- `--items` / `--only` to install, audit or dry-run an explicit list of
+  capability keys, e.g. `--items shell.tree,shell.ripgrep`.
+- `--revert-plan`: a read-only list of the commands that would remove what the
+  package manager says devsetup installed.
+- Real macOS isolation tests run in CI: install and remove `tree` + `ripgrep`.
+- Per-OS tool choices instead of mirroring one package everywhere: current Go
+  and AWS CLI v2 from the official snaps on Linux, Homebrew on macOS; Ulauncher
+  on Linux and Raycast on macOS; DBeaver on Linux/Windows and TablePlus on macOS.
+- macOS-specific extras at tier 3: Rectangle, AltTab, `mas`, SwiftLint and
+  xcbeautify.
+- `docs/catalog.md`, a generated per-OS reference matrix, plus
+  `tools/gen-catalog.sh` and `make catalog` to keep it current. CI fails if the
+  page is stale.
+
+### Changed from the previous Ubuntu scripts
+
+- `--yes` now means "use the chosen preset" instead of "install everything".
+- The shell profile is edited inside `# >>> devsetup >>>` markers with a backup,
+  instead of being rebuilt from scratch.
+- Git identity and the SSH key moved into phase 2, so a repository can be cloned
+  on day one rather than after the whole run.
+- Progress, logs and profiles live under `~/.local/state/devsetup`.
+
+### Fixed
+
+These were found by review and by the test harnesses:
+
+- Re-applying the managed block duplicated it, because the marker pattern was
+  end-anchored differently from the line written.
+- `--phase 3 --dry-run` performed a real install: dispatch flags were handled
+  before `--dry-run` was parsed. Flags are now parsed completely before anything
+  runs.
+- `snap --classic` was dropped, so several snaps could never install.
+- A dry run persisted the preset, and `--dry-run --reset` deleted the state file.
+- Installing Node did not put it on `PATH` for the rest of the run, so every npm
+  item failed on a fresh machine.
+- Raising the preset did not re-open completed phases.
+- Profile export wrote "selected" for items outside the preset, so a `starter`
+  profile asked for ~16 GB on import.
+- PowerShell `-Import` recorded overrides that nothing read.
+- Checks that could never pass off-macOS (`/Applications` paths, `bat` vs
+  `batcat`, `fd` vs `fdfind`).
+- The local database stack published ports on all interfaces with fixed
+  credentials.
+- `--status` wrote state; exit codes were always 0; `--project` exited 0 when
+  requirements were missing.
+- No guard against running the entire script as root.
+- `--dry-run` now creates no state directory, log or profile, and
+  `--dry-run --export` writes nothing.
+- A fresh Mac dry run no longer reports five false failures. npm and mkcert
+  installers check the dry-run flag before their prerequisites.
+- Phase 0's dry run shows the complete plan: Xcode CLT, Rosetta, Homebrew.
+- `--yes` prints a phase header for every phase, and a phase outside the preset
+  says "nothing in scope" instead of "already installed".
+- Homebrew is no longer forced into `NONINTERACTIVE` mode, which made it use
+  `sudo -n` and fail on a password-protected account. Download failures are
+  detected, and the installed prefix is verified.
+- Git is only treated as available when the Command Line Tools exist; checks no
+  longer invoke Apple's `/usr/bin/git` shim and open the installer dialog.
+- Rosetta is detected from the receipt or `oahd`, not by running an x86_64
+  binary that can trigger the install prompt.
+- `--yes` accepts `DEVSETUP_GIT_NAME` and `DEVSETUP_GIT_EMAIL`; otherwise the
+  identity item is reported as needing input instead of failing the phase.
+- Keg-only `openjdk@21` and `libpq` are added to `PATH`, and OpenJDK is
+  registered with jenv when both are installed.
+- zsh plugins are sourced, git-lfs filters and delta are configured, and Ollama
+  is started before models are pulled.
+- The shell profile respects `$SHELL` (`.zshrc`, `.bash_profile`, `.bashrc`).
+- `--phase` refuses to run without `--yes` when no terminal is attached.
+- `--selfcheck` validates duplicate keys, tiers, sizes and check kinds.
+- `--revert-plan` only lists packages the package manager actually owns.
+
+### Security
+
+- Refuses to run as root; elevation is per-command.
+- Confirmation fails closed when stdin is not a terminal and `--yes` was absent.
+- apt repositories are written only after their signing key arrives.
+- Chrome is downloaded into `mktemp -d`.
+- The local data stack binds to `127.0.0.1`.
+- Managed-block edits abort on an unbalanced marker pair and write through
+  symlinks instead of replacing them.
+
+[Unreleased]: https://github.com/OWNER/devsetup/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/OWNER/devsetup/releases/tag/v1.0.0

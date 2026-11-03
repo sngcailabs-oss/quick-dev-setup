@@ -1,0 +1,9 @@
+# shellcheck configuration
+#
+# The scripts target bash 3.2 (the system bash on macOS), which shellcheck
+# cannot be told about directly. Keep this file minimal: a global `disable`
+# hides the same mistake everywhere, so prefer an inline annotation with a
+# reason at the one place that needs it.
+
+shell=bash
+severity=warning

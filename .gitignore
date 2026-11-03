@@ -1,0 +1,20 @@
+# Runtime and local state
+*.log
+*.tmp
+*.bak
+*.bak.*
+.DS_Store
+Thumbs.db
+
+# Test and tooling artefacts
+/pwsh/
+shellcheck-v*/
+*.tar.xz
+*.tar.gz
+/sandbox/
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*~

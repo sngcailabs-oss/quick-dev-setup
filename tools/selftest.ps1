@@ -1,0 +1,189 @@
+# =============================================================================
+#  selftest.ps1 - self-test for devsetup.ps1
+#
+#    .\tools\selftest.ps1
+#
+#  Runs in a throwaway profile and state directory, so real dotfiles and saved
+#  progress are never touched. Nothing is installed: install paths are only
+#  exercised through -DryRun.
+# =============================================================================
+
+$ErrorActionPreference = 'Stop'
+
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = Split-Path -Parent $here
+$script = Join-Path $root 'devsetup.ps1'
+
+if (-not (Test-Path $script)) {
+    Write-Host "cannot find devsetup.ps1 at $script" -ForegroundColor Red
+    exit 2
+}
+
+$sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ("devsetup-selftest-" + [guid]::NewGuid().ToString('N'))
+$fakeHome = Join-Path $sandbox 'home'
+$stateDir = Join-Path $sandbox 'state'
+New-Item -ItemType Directory -Path $fakeHome, $stateDir -Force | Out-Null
+
+# Redirect the script's idea of "home" for the whole run.
+$env:USERPROFILE = $fakeHome
+$env:HOME = $fakeHome
+$env:DEVSETUP_STATE_DIR = $stateDir
+$stateFile = Join-Path $stateDir 'state'
+
+$script:Pass = 0
+$script:Fail = 0
+$script:Skip = 0
+
+function Ok   { param($m) Write-Host "  PASS  $m" -ForegroundColor Green; $script:Pass++ }
+function Bad  { param($m) Write-Host "  FAIL  $m" -ForegroundColor Red;   $script:Fail++ }
+function Skip { param($m) Write-Host "  skip  $m" -ForegroundColor DarkGray; $script:Skip++ }
+
+function Check {
+    param($Name, [bool]$Condition)
+    if ($Condition) { Ok $Name } else { Bad $Name }
+}
+
+function Reset-State {
+    Set-Content -Path $stateFile -Value @('PHASE_0=DONE') -Encoding UTF8
+}
+
+function State-Hash {
+    if (-not (Test-Path $stateFile)) { return 'missing' }
+    (Get-FileHash $stateFile -Algorithm SHA256).Hash
+}
+
+function Invoke-DevSetup {
+    # Takes a HASHTABLE, not a string array: splatting an array binds
+    # positionally, so '-Audit' would be passed as the value of -Preset.
+    param([hashtable]$Parameters)
+    # Calling with & runs the script in its own scope, so its `exit` returns
+    # control here and sets $LASTEXITCODE. Write-Host goes to stream 6.
+    $global:LASTEXITCODE = 0
+    $text = ''
+    try {
+        $text = (& $script @Parameters *>&1 | Out-String)
+    }
+    catch {
+        $text = "EXCEPTION: $($_.Exception.Message)"
+    }
+    return [pscustomobject]@{ Code = $global:LASTEXITCODE; Out = $text }
+}
+
+Write-Host ''
+Write-Host "devsetup.ps1 self-test  (Windows PowerShell $($PSVersionTable.PSVersion))"
+Write-Host "sandbox: $sandbox"
+Write-Host ''
+
+# ── static ──────────────────────────────────────────────────────────────────
+$tokens = $null
+$errors = $null
+[void][System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$tokens, [ref]$errors)
+if ($errors.Count -eq 0) { Ok 'script parses without errors' }
+else { Bad ("script parses without errors: " + $errors[0].Message) }
+
+$r = Invoke-DevSetup @{ Help = $true }
+Check '-Help exits 0' ($r.Code -eq 0)
+
+$r = Invoke-DevSetup @{ Audit = $true }
+Check '-Audit runs' ($r.Code -eq 0)
+Check '-Audit lists phases' ($r.Out -match 'Comfortable terminal')
+
+# ── dry run must be inert ───────────────────────────────────────────────────
+Reset-State
+$before = State-Hash
+$clean = $true
+foreach ($preset in @('starter', 'standard', 'full', 'ai', 'custom')) {
+    $r = Invoke-DevSetup @{ DryRun = $true; Yes = $true; Preset = $preset }
+    if ($r.Code -ne 0) { $clean = $false }
+    if ($r.Out -match 'Unhandled|ParserError|Cannot find') { $clean = $false }
+}
+$after = State-Hash
+Check 'all five presets dry-run cleanly' $clean
+Check 'dry run leaves state byte-identical' ($before -eq $after)
+
+# ── flag order / dispatch ───────────────────────────────────────────────────
+Reset-State
+$r = Invoke-DevSetup @{ Phase = 4; DryRun = $true; Yes = $true }
+Check '-Phase then -DryRun produces a dry run' ($r.Out -match 'dry-run')
+Reset-State
+$r = Invoke-DevSetup @{ DryRun = $true; Yes = $true; Phase = 4 }
+Check '-DryRun then -Phase produces a dry run' ($r.Out -match 'dry-run')
+
+# ── read-only verbs ─────────────────────────────────────────────────────────
+Reset-State
+$before = State-Hash
+$r = Invoke-DevSetup @{ Status = $true }
+$after = State-Hash
+Check '-Status does not write state' ($before -eq $after)
+
+# ── dotfile managed block (dot-sourced internals) ───────────────────────────
+$env:DEVSETUP_SOURCE_ONLY = '1'
+. $script
+$env:DEVSETUP_SOURCE_ONLY = '0'
+$Script:DryRun = $false
+
+$tf = Join-Path $fakeHome '.testrc'
+Set-Content -Path $tf -Value 'export KEEP=1' -Encoding UTF8
+Set-ManagedBlock -File $tf -Body 'BODYLINE_MARKER' | Out-Null
+Set-ManagedBlock -File $tf -Body 'BODYLINE_MARKER' | Out-Null
+Set-ManagedBlock -File $tf -Body 'BODYLINE_MARKER' | Out-Null
+$content = Get-Content $tf
+$starts = @($content | Where-Object { $_ -match '^# >>> devsetup >>>' }).Count
+$ends = @($content | Where-Object { $_ -match '^# <<< devsetup <<<' }).Count
+$body = @($content | Where-Object { $_ -match 'BODYLINE_MARKER' }).Count
+Check 'block idempotent: one start marker' ($starts -eq 1)
+Check 'block idempotent: one end marker' ($ends -eq 1)
+Check 'block idempotent: body appears once' ($body -eq 1)
+Check 'user content preserved' ([bool]($content | Where-Object { $_ -match 'KEEP=1' }))
+Check 'backup taken before editing' ([bool](Get-ChildItem (Split-Path $tf) -Filter '.testrc.bak.*' -Force -ErrorAction SilentlyContinue))
+
+# ── import actually applies overrides ───────────────────────────────────────
+$prof = Join-Path $sandbox 'profile.tsv'
+Set-Content -Path $prof -Value @('capability`tselected', "lang.node22`t1", "llm.qwen`t0") -Encoding UTF8
+$Script:Overrides = @{}
+Invoke-ImportProfile $prof
+Check 'import records an override' ($Script:Overrides.ContainsKey('lang.node22'))
+Check 'import preserves the value' ($Script:Overrides['lang.node22'] -eq 1)
+Check 'import records an opt-out' ($Script:Overrides['llm.qwen'] -eq 0)
+
+# ── catalog integrity ───────────────────────────────────────────────────────
+$all = @()
+for ($p = 1; $p -le 10; $p++) {
+    Get-Catalog $p | Out-Null
+    $all += $Script:Cat
+}
+Check 'catalog has 88 capabilities' ($all.Count -eq 88)
+
+$unresolved = @()
+foreach ($it in $all) {
+    $r = Resolve-Capability $it.Capability
+    if (-not $r -or $r.Count -eq 0 -or [string]::IsNullOrWhiteSpace($r[0])) {
+        $unresolved += $it.Capability
+    }
+}
+Check 'every capability has a resolution' ($unresolved.Count -eq 0)
+if ($unresolved.Count -gt 0) { Write-Host "        unresolved: $($unresolved -join ', ')" -ForegroundColor Yellow }
+
+# ── project check ───────────────────────────────────────────────────────────
+$emptyDir = Join-Path $sandbox 'empty'
+New-Item -ItemType Directory -Path $emptyDir -Force | Out-Null
+$r = Invoke-DevSetup @{ Project = $emptyDir }
+Check '-Project exits 0 for an unrecognised directory' ($r.Code -eq 0)
+
+$proj = Join-Path $sandbox 'proj'
+New-Item -ItemType Directory -Path $proj -Force | Out-Null
+Set-Content -Path (Join-Path $proj 'package.json') -Value '{"name":"x"}' -Encoding UTF8
+$r = Invoke-DevSetup @{ Project = $proj }
+Check '-Project returns 0 or 4 for a Node project' ($r.Code -eq 0 -or $r.Code -eq 4)
+Check '-Project names a requirement' ($r.Out -match 'lang\.node|ops\.|git\.')
+
+# ── environment notes ───────────────────────────────────────────────────────
+if (Get-Command winget -ErrorAction SilentlyContinue) { Ok 'winget is available' }
+else { Skip 'winget not present (Phase 0 would stop, so installs cannot be exercised)' }
+
+Write-Host ''
+Write-Host ("  {0} passed, {1} failed, {2} skipped" -f $script:Pass, $script:Fail, $script:Skip)
+Write-Host ''
+
+if ($script:Fail -gt 0) { exit 1 }
+exit 0

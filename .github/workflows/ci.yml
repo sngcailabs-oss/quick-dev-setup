@@ -1,0 +1,104 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: lint (shellcheck)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: bash syntax
+        run: |
+          for f in devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh; do
+            bash -n "$f" || exit 1
+          done
+      - name: shellcheck
+        run: |
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y shellcheck
+          fi
+          shellcheck -S warning devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh
+
+  test-linux:
+    name: test (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: make executable
+        run: chmod +x devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh
+      - name: self-test
+        run: ./tools/selftest.sh
+      - name: catalog parity
+        run: ./tools/check-parity.sh
+
+  test-macos:
+    name: test (macos)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: make executable
+        run: chmod +x devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh
+      - name: self-test
+        run: ./tools/selftest.sh
+      - name: real install of tree and ripgrep
+        run: |
+          export DEVSETUP_STATE_DIR="$RUNNER_TEMP/devsetup-state"
+          mkdir -p "$DEVSETUP_STATE_DIR"
+          # The runner image may already ship these through Homebrew. Remove
+          # them so this exercises the real install path.
+          brew uninstall --formula tree ripgrep 2>/dev/null || true
+          ./devsetup.sh --phase 1 --yes --items shell.tree,shell.ripgrep
+          tree --version
+          rg --version
+          ./devsetup.sh --revert-plan | tee "$RUNNER_TEMP/revert.txt"
+          grep -q 'brew uninstall --formula tree' "$RUNNER_TEMP/revert.txt"
+          grep -q 'brew uninstall --formula ripgrep' "$RUNNER_TEMP/revert.txt"
+          ./devsetup.sh --revert-plan | grep -E 'brew uninstall --formula (tree|ripgrep)$' | sh -e
+          ! command -v tree
+          ! command -v rg
+
+  test-windows:
+    name: test (windows, ${{ matrix.shell }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [pwsh, powershell]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: self-test
+        run: ./tools/selftest.ps1
+
+  docs:
+    name: docs (links and fenced blocks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: relative links in markdown resolve
+        run: |
+          status=0
+          for md in *.md docs/*.md; do
+            grep -oE '\]\([^)#][^)]*\)' "$md" | sed 's/^](//; s/)$//' | while read -r link; do
+              case "$link" in http*|mailto:*) continue ;; esac
+              target="${link%%#*}"
+              [ -z "$target" ] && continue
+              if [ ! -e "$target" ]; then
+                echo "$md: broken link -> $link"
+                exit 1
+              fi
+            done || status=1
+          done
+          exit $status
+      - name: catalog reference is current
+        run: ./tools/gen-catalog.sh | diff -u docs/catalog.md -
