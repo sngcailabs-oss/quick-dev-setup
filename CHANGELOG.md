@@ -7,7 +7,49 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- `-Items` parity for `devsetup.ps1`, plus a read-only `-DryRun -Export` and an
+  explicit `-Phase 0` path.
+- Windows checks can now combine a PATH command and a GUI install path with
+  `any:cmd:foo|app:C:\...`.
+- The generated catalog now documents the real Windows check expression next to
+  the bash one.
+
+### Fixed
+
+- Windows dry runs no longer fail on prerequisites that belong to the plan
+  (`mkcert`, npm, uv, manual installs).
+- `-DryRun`, `-Status`, `-Audit`, `-Project` and `-Help` no longer create the
+  state directory, state file or log on Windows; `-DryRun -Reset` and
+  `-DryRun -Export` write nothing.
+- Windows installs refresh the process PATH after `winget`, `npm`, `uv` and
+  `fnm`, so a tool installed in one phase is visible to the next phase and to
+  the post-install check.
+- Windows package IDs corrected for `tree` (built in), `DBeaver`, `lazydocker`,
+  `k9s`, `flyctl` and PostgreSQL 17; `pyenv-win` is explicitly manual because
+  it has no maintained winget package.
+- GUI applications and database clients are detected by their real install
+  paths instead of a non-existent command on `PATH` (`IntelliJ`, `Obsidian`,
+  `Postman`, `TablePlus`, `DBeaver`, `psql`, `ollama`, `Docker Desktop`).
+- Windows export is scope-aware again: a `starter` profile no longer asks for
+  every tier 3/4 tool.
+- `-Import` with a missing file exits 1, and `-Status` no longer prints the
+  phase status twice.
+- Linux/WSL: `--phase` without a terminal now exits 3 instead of blocking on a
+  sudo password prompt; shell-profile detection checks `.zshrc`, `.bashrc` and
+  `.bash_profile`.
+- `ws.dirs` is detected from the workspace root, not from a data-stack file
+  that a user may not have selected.
+
+### Verified
+
+- `devsetup.ps1` on Windows 11 (10.0.26300) with Windows PowerShell 5.1:
+  every option, all five presets, and a real `winget` install/removal of
+  `ripgrep` + `fd`.
+- `tools/selftest.sh`: 54 assertions on WSL Ubuntu 26.04; real `apt` install and
+  removal of `tree` + `ripgrep`.
+- `tools/selftest.ps1`: 30 assertions on the same Windows machine.
 
 ## [1.0.0] - 2026-11-03
 

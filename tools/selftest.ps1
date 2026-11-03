@@ -22,11 +22,15 @@ if (-not (Test-Path $script)) {
 $sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ("devsetup-selftest-" + [guid]::NewGuid().ToString('N'))
 $fakeHome = Join-Path $sandbox 'home'
 $stateDir = Join-Path $sandbox 'state'
-New-Item -ItemType Directory -Path $fakeHome, $stateDir -Force | Out-Null
+$fakeLocalAppData = Join-Path $sandbox 'localappdata'
+New-Item -ItemType Directory -Path $fakeHome, $stateDir, $fakeLocalAppData -Force | Out-Null
 
-# Redirect the script's idea of "home" for the whole run.
+# Redirect the script's idea of "home" for the whole run. LOCALAPPDATA is
+# redirected too so PowerShell's module analysis cache cannot appear in the
+# working tree when USERPROFILE points at a throwaway directory.
 $env:USERPROFILE = $fakeHome
 $env:HOME = $fakeHome
+$env:LOCALAPPDATA = $fakeLocalAppData
 $env:DEVSETUP_STATE_DIR = $stateDir
 $stateFile = Join-Path $stateDir 'state'
 
@@ -109,6 +113,37 @@ Reset-State
 $r = Invoke-DevSetup @{ DryRun = $true; Yes = $true; Phase = 4 }
 Check '-DryRun then -Phase produces a dry run' ($r.Out -match 'dry-run')
 
+# ── -Items is a real filter ─────────────────────────────────────────────────
+Reset-State
+$r = Invoke-DevSetup @{ Phase = 1; DryRun = $true; Yes = $true; Items = 'shell.ripgrep' }
+Check '-Items selects ripgrep' ($r.Out -match 'BurntSushi\.ripgrep\.MSVC')
+Check '-Items excludes starship' (-not ($r.Out -match 'Starship\.Starship'))
+$r = Invoke-DevSetup @{ Phase = 1; DryRun = $true; Yes = $true; Items = 'no.such.capability' }
+Check '-Items rejects an unknown capability' ($r.Code -eq 1)
+
+# ── dry-run writes ──────────────────────────────────────────────────────────
+$dryProfile = Join-Path $sandbox 'dry-profile.tsv'
+$r = Invoke-DevSetup @{ DryRun = $true; Export = $dryProfile }
+Check '-DryRun -Export writes no profile' (-not (Test-Path $dryProfile))
+
+Reset-State
+$before = State-Hash
+$r = Invoke-DevSetup @{ DryRun = $true; Reset = $true }
+$after = State-Hash
+Check '-DryRun -Reset leaves state byte-identical' ($before -eq $after)
+
+$r = Invoke-DevSetup @{ Import = (Join-Path $sandbox 'no-such-profile.tsv') }
+Check '-Import exits 1 for a missing profile' ($r.Code -eq 1)
+
+# Read-only and dry-run modes must not create the state directory at all.
+Remove-Item $stateDir -Recurse -Force -ErrorAction SilentlyContinue
+foreach ($verb in @(@{ Audit = $true }, @{ Status = $true }, @{ DryRun = $true; Yes = $true })) {
+    Invoke-DevSetup $verb | Out-Null
+}
+Check 'read-only and dry-run create no state directory' (-not (Test-Path $stateDir))
+New-Item -ItemType Directory -Path $stateDir -Force | Out-Null
+Reset-State
+
 # ── read-only verbs ─────────────────────────────────────────────────────────
 Reset-State
 $before = State-Hash
@@ -141,7 +176,7 @@ Check 'backup taken before editing' ([bool](Get-ChildItem (Split-Path $tf) -Filt
 $prof = Join-Path $sandbox 'profile.tsv'
 Set-Content -Path $prof -Value @('capability`tselected', "lang.node22`t1", "llm.qwen`t0") -Encoding UTF8
 $Script:Overrides = @{}
-Invoke-ImportProfile $prof
+Invoke-ImportProfile $prof | Out-Null
 Check 'import records an override' ($Script:Overrides.ContainsKey('lang.node22'))
 Check 'import preserves the value' ($Script:Overrides['lang.node22'] -eq 1)
 Check 'import records an opt-out' ($Script:Overrides['llm.qwen'] -eq 0)

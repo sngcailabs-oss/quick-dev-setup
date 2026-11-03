@@ -81,6 +81,8 @@ itself, and asks for your sudo password once.
 ```
 
 Needs `winget` (App Installer, preinstalled on Windows 11 and updated Windows 10).
+If scripts are blocked for the session, run
+`Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` first.
 
 ### Rehearse first
 
@@ -92,6 +94,12 @@ Needs `winget` (App Installer, preinstalled on Windows 11 and updated Windows 10
 ```powershell
 .\devsetup.ps1 -DryRun -Yes
 .\devsetup.ps1 -Audit
+```
+
+On Windows, `-Items` works the same way:
+
+```powershell
+.\devsetup.ps1 -DryRun -Yes -Phase 1 -Items shell.ripgrep,shell.fd
 ```
 
 `--dry-run` prints every command it would run and changes nothing: no state, no
@@ -129,7 +137,7 @@ change every item in every phase afterwards.
 | Progress | `--status` | `-Status` |
 | Re-check done phases | `--verify` | `-Verify` |
 | One phase | `--phase 3` | `-Phase 3` |
-| Only some capabilities | `--items shell.tree,shell.ripgrep` | — |
+| Only some capabilities | `--items shell.tree,shell.ripgrep` | `-Items shell.tree,shell.ripgrep` |
 | Print removal commands | `--revert-plan` | — |
 | Choose a preset | `--preset standard` | `-Preset standard` |
 | Project check | `--project .` | `-Project .` |
@@ -229,6 +237,8 @@ catalog, so it cannot drift.
 The harnesses install nothing, touch no real configuration, and run in CI on
 Ubuntu, macOS and Windows. CI also performs one real Homebrew install and removal
 (`tree` + `ripgrep`) on macOS, so the package-manager path is exercised end to end.
+The same path has been exercised on Windows with `winget` (`ripgrep` + `fd`,
+then removed) and on WSL/Ubuntu with `apt` (`tree` + `ripgrep`, then removed).
 
 ---
 

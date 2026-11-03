@@ -19,154 +19,157 @@ Homebrew on macOS, an official snap on Linux and winget on Windows.
 | `brew <pkg>` / `brew --cask <pkg>` | Homebrew formula or cask (macOS) |
 | `apt <pkg>` / `snap <pkg>` | Debian/Ubuntu package or snap (Linux/WSL) |
 | `winget <id>` | Windows Package Manager |
+| built-in | already shipped with Windows (`tree.com`) |
 | `script` / `git clone` / `chrome .deb` | vendor installer, cloned repo, or direct download |
 | `action` / `manual` | a step inside devsetup / instructions for you |
+| `any:cmd:x\|app:C:\...` | Windows check accepts a PATH command or a GUI install path |
 | `—` | not available on that OS; the UI greys it out |
 
 Tier: `req` always, `1` starter, `2` standard, `3` full, `4` ai.
 
-The **Check** column is the bash check expression. Windows checks live beside
-each `Add-Item` in `devsetup.ps1`, because paths and command names differ.
+The **Check (bash)** and **Check (Windows)** columns are the actual probe
+expressions used by each implementation. They differ because paths and command
+names differ, and are generated from `lib/common.sh` and `devsetup.ps1`.
 
 88 capabilities in total.
 
 ## Phase 1 — Comfortable terminal
 
-| Capability | Name | Tier | macOS | Linux | Windows | Check |
-|---|---|---|---|---|---|---|
-| `shell.starship` | Starship | 1 | `brew starship` | `script` | `winget Starship.Starship` | `cmd:starship` |
-| `shell.fzf` | fzf | 1 | `brew fzf` | `apt fzf` | `winget junegunn.fzf` | `cmd:fzf` |
-| `shell.eza` | eza | 1 | `brew eza` | `apt eza` | `winget eza-community.eza` | `cmd:eza` |
-| `shell.bat` | bat | 1 | `brew bat` | `apt bat` | `winget sharkdp.bat` | `cmd:bat\|batcat` |
-| `shell.ripgrep` | ripgrep | 1 | `brew ripgrep` | `apt ripgrep` | `winget BurntSushi.ripgrep.MSVC` | `cmd:rg` |
-| `shell.fd` | fd | 1 | `brew fd` | `apt fd-find` | `winget sharkdp.fd` | `cmd:fd\|fdfind` |
-| `shell.tree` | tree | 1 | `brew tree` | `apt tree` | `winget tree` | `cmd:tree` |
-| `shell.jq` | jq | 1 | `brew jq` | `apt jq` | `winget jqlang.jq` | `cmd:jq` |
-| `shell.htop` | htop | 1 | `brew htop` | `apt htop` | — | `cmd:htop` |
-| `shell.tldr` | tldr | 1 | `brew tldr` | `apt tldr` | `winget tldr-pages.tlrc` | `cmd:tldr` |
-| `shell.tmux` | tmux | 1 | `brew tmux` | `apt tmux` | — | `cmd:tmux` |
-| `shell.zoxide` | zoxide | 1 | `brew zoxide` | `apt zoxide` | `winget ajeetdsouza.zoxide` | `cmd:zoxide` |
-| `shell.wget` | wget | 1 | `brew wget` | `apt wget` | — | `cmd:wget` |
-| `shell.yq` | yq | 2 | `brew yq` | `snap yq` | `winget MikeFarah.yq` | `cmd:yq` |
-| `shell.direnv` | direnv | 2 | `brew direnv` | `apt direnv` | `winget direnv.direnv` | `cmd:direnv` |
-| `shell.zsh-autosuggestions` | zsh-autosuggestions | 1 | `brew zsh-autosuggestions` | `apt zsh-autosuggestions` | — | `pkg:` |
-| `shell.zsh-syntax-highlighting` | zsh-syntax-highlighting | 1 | `brew zsh-syntax-highlighting` | `apt zsh-syntax-highlighting` | — | `pkg:` |
-| `shell.zsh-completions` | zsh-completions | 2 | `brew zsh-completions` | `apt zsh-completions` | — | `pkg:` |
+| Capability | Name | Tier | macOS | Linux | Windows | Check (bash) | Check (Windows) |
+|---|---|---|---|---|---|---|---|
+| `shell.starship` | Starship | 1 | `brew starship` | `script` | `winget Starship.Starship` | `cmd:starship` | `cmd:starship` |
+| `shell.fzf` | fzf | 1 | `brew fzf` | `apt fzf` | `winget junegunn.fzf` | `cmd:fzf` | `cmd:fzf` |
+| `shell.eza` | eza | 1 | `brew eza` | `apt eza` | `winget eza-community.eza` | `cmd:eza` | `cmd:eza` |
+| `shell.bat` | bat | 1 | `brew bat` | `apt bat` | `winget sharkdp.bat` | `cmd:bat\|batcat` | `cmd:bat` |
+| `shell.ripgrep` | ripgrep | 1 | `brew ripgrep` | `apt ripgrep` | `winget BurntSushi.ripgrep.MSVC` | `cmd:rg` | `cmd:rg` |
+| `shell.fd` | fd | 1 | `brew fd` | `apt fd-find` | `winget sharkdp.fd` | `cmd:fd\|fdfind` | `cmd:fd` |
+| `shell.tree` | tree | 1 | `brew tree` | `apt tree` | built-in | `cmd:tree` | `cmd:tree` |
+| `shell.jq` | jq | 1 | `brew jq` | `apt jq` | `winget jqlang.jq` | `cmd:jq` | `cmd:jq` |
+| `shell.htop` | htop | 1 | `brew htop` | `apt htop` | — | `cmd:htop` | `na` |
+| `shell.tldr` | tldr | 1 | `brew tldr` | `apt tldr` | `winget tldr-pages.tlrc` | `cmd:tldr` | `cmd:tldr` |
+| `shell.tmux` | tmux | 1 | `brew tmux` | `apt tmux` | — | `cmd:tmux` | `na` |
+| `shell.zoxide` | zoxide | 1 | `brew zoxide` | `apt zoxide` | `winget ajeetdsouza.zoxide` | `cmd:zoxide` | `cmd:zoxide` |
+| `shell.wget` | wget | 1 | `brew wget` | `apt wget` | — | `cmd:wget` | `na` |
+| `shell.yq` | yq | 2 | `brew yq` | `snap yq` | `winget MikeFarah.yq` | `cmd:yq` | `cmd:yq` |
+| `shell.direnv` | direnv | 2 | `brew direnv` | `apt direnv` | `winget direnv.direnv` | `cmd:direnv` | `cmd:direnv` |
+| `shell.zsh-autosuggestions` | zsh-autosuggestions | 1 | `brew zsh-autosuggestions` | `apt zsh-autosuggestions` | — | `pkg:` | `na` |
+| `shell.zsh-syntax-highlighting` | zsh-syntax-highlighting | 1 | `brew zsh-syntax-highlighting` | `apt zsh-syntax-highlighting` | — | `pkg:` | `na` |
+| `shell.zsh-completions` | zsh-completions | 2 | `brew zsh-completions` | `apt zsh-completions` | — | `pkg:` | `na` |
 
 ## Phase 2 — Git and GitHub
 
-| Capability | Name | Tier | macOS | Linux | Windows | Check |
-|---|---|---|---|---|---|---|
-| `git.core` | Git | req | `brew git` | `apt git` | `winget Git.Git` | `cmd:git` |
-| `git.identity` | Git identity | req | action | action | action | `gitcfg:user.email` |
-| `git.sshkey` | SSH key | req | action | action | action | `file:~/.ssh/id_ed25519` |
-| `git.gh` | GitHub CLI | 1 | `brew gh` | `apt gh` | `winget GitHub.cli` | `cmd:gh` |
-| `git.delta` | delta | 1 | `brew git-delta` | `apt git-delta` | `winget dandavison.delta` | `cmd:delta` |
-| `git.lfs` | Git LFS | 2 | `brew git-lfs` | `apt git-lfs` | `winget GitHub.GitLFS` | `cmd:git-lfs` |
-| `git.precommit` | pre-commit | 2 | `brew pre-commit` | `apt pre-commit` | `uv-tool` | `cmd:pre-commit` |
-| `git.gnupg` | GnuPG | 3 | `brew gnupg` | `apt gnupg` | `winget GnuPG.GnuPG` | `cmd:gpg` |
+| Capability | Name | Tier | macOS | Linux | Windows | Check (bash) | Check (Windows) |
+|---|---|---|---|---|---|---|---|
+| `git.core` | Git | req | `brew git` | `apt git` | `winget Git.Git` | `cmd:git` | `cmd:git` |
+| `git.identity` | Git identity | req | action | action | action | `gitcfg:user.email` | `gitcfg:user.email` |
+| `git.sshkey` | SSH key | req | action | action | action | `file:~/.ssh/id_ed25519` | `file:~/.ssh/id_ed25519` |
+| `git.gh` | GitHub CLI | 1 | `brew gh` | `apt gh` | `winget GitHub.cli` | `cmd:gh` | `cmd:gh` |
+| `git.delta` | delta | 1 | `brew git-delta` | `apt git-delta` | `winget dandavison.delta` | `cmd:delta` | `cmd:delta` |
+| `git.lfs` | Git LFS | 2 | `brew git-lfs` | `apt git-lfs` | `winget GitHub.GitLFS` | `cmd:git-lfs` | `cmd:git-lfs` |
+| `git.precommit` | pre-commit | 2 | `brew pre-commit` | `apt pre-commit` | `uv-tool` | `cmd:pre-commit` | `cmd:pre-commit` |
+| `git.gnupg` | GnuPG | 3 | `brew gnupg` | `apt gnupg` | `winget GnuPG.GnuPG` | `cmd:gpg` | `cmd:gpg` |
 
 ## Phase 3 — Languages
 
-| Capability | Name | Tier | macOS | Linux | Windows | Check |
-|---|---|---|---|---|---|---|
-| `lang.uv` | uv | req | `brew uv` | `script` | `winget astral-sh.uv` | `cmd:uv` |
-| `lang.python312` | Python 3.12 | req | `uv python 3.12` | `uv python 3.12` | `uv-py` | `py:3.12` |
-| `lang.fnm` | fnm | req | `brew fnm` | `script` | `winget Schniz.fnm` | `cmd:fnm` |
-| `lang.node22` | Node.js 22 LTS | req | `fnm 22` | `fnm 22` | `fnm-node` | `node:22` |
-| `lang.java21` | OpenJDK 21 | 2 | `brew openjdk@21` | `apt openjdk-21-jdk` | `winget EclipseAdoptium.Temurin.21.JDK` | `java21` |
-| `lang.jenv` | jenv | 2 | `brew jenv` | `git clone` | — | `cmd:jenv` |
-| `lang.go` | Go | 2 | `brew go` | `snap go` | `winget GoLang.Go` | `cmd:go` |
-| `lang.bun` | Bun | 2 | `brew bun` | `script` | `winget Oven-sh.Bun` | `cmd:bun` |
-| `lang.pyenv` | pyenv | 3 | `brew pyenv` | `apt pyenv` | `winget pyenv-win.pyenv-win` | `cmd:pyenv` |
-| `lang.rust` | Rust | 3 | `script` | `script` | `winget Rustlang.Rustup` | `cmd:cargo` |
+| Capability | Name | Tier | macOS | Linux | Windows | Check (bash) | Check (Windows) |
+|---|---|---|---|---|---|---|---|
+| `lang.uv` | uv | req | `brew uv` | `script` | `winget astral-sh.uv` | `cmd:uv` | `cmd:uv` |
+| `lang.python312` | Python 3.12 | req | `uv python 3.12` | `uv python 3.12` | `uv-py` | `py:3.12` | `py:3.12` |
+| `lang.fnm` | fnm | req | `brew fnm` | `script` | `winget Schniz.fnm` | `cmd:fnm` | `cmd:fnm` |
+| `lang.node22` | Node.js 22 LTS | req | `fnm 22` | `fnm 22` | `fnm-node` | `node:22` | `node:22` |
+| `lang.java21` | OpenJDK 21 | 2 | `brew openjdk@21` | `apt openjdk-21-jdk` | `winget EclipseAdoptium.Temurin.21.JDK` | `java21` | `java21` |
+| `lang.jenv` | jenv | 2 | `brew jenv` | `git clone` | — | `cmd:jenv` | `na` |
+| `lang.go` | Go | 2 | `brew go` | `snap go` | `winget GoLang.Go` | `cmd:go` | `cmd:go` |
+| `lang.bun` | Bun | 2 | `brew bun` | `script` | `winget Oven-sh.Bun` | `cmd:bun` | `cmd:bun` |
+| `lang.pyenv` | pyenv | 3 | `brew pyenv` | `apt pyenv` | manual | `cmd:pyenv` | `cmd:pyenv` |
+| `lang.rust` | Rust | 3 | `script` | `script` | `winget Rustlang.Rustup` | `cmd:cargo` | `cmd:cargo` |
 
 ## Phase 4 — Node.js and AI agents
 
-| Capability | Name | Tier | macOS | Linux | Windows | Check |
-|---|---|---|---|---|---|---|
-| `js.pnpm` | pnpm | 1 | `brew pnpm` | `npm -g pnpm` | `winget pnpm.pnpm` | `cmd:pnpm` |
-| `js.typescript` | TypeScript | 1 | `npm -g typescript` | `npm -g typescript` | `npm-g` | `cmd:tsc` |
-| `js.tsnode` | ts-node | 2 | `npm -g ts-node` | `npm -g ts-node` | `npm-g` | `cmd:ts-node` |
-| `ai.claude` | Claude Code | 2 | `npm -g @anthropic-ai/claude-code` | `npm -g @anthropic-ai/claude-code` | `npm-g` | `cmd:claude` |
-| `ai.codex` | Codex CLI | 2 | `npm -g @openai/codex` | `npm -g @openai/codex` | `npm-g` | `cmd:codex` |
-| `ai.opencode` | OpenCode | 2 | `npm -g opencode-ai` | `npm -g opencode-ai` | `npm-g` | `cmd:opencode` |
-| `ai.jcode` | jcode | 2 | `brew tap 1jehuang/jcode` | manual | `manual` | `cmd:jcode` |
-| `ai.copilot` | Copilot CLI | 3 | `npm -g @github/copilot` | `npm -g @github/copilot` | `npm-g` | `cmd:copilot` |
+| Capability | Name | Tier | macOS | Linux | Windows | Check (bash) | Check (Windows) |
+|---|---|---|---|---|---|---|---|
+| `js.pnpm` | pnpm | 1 | `brew pnpm` | `npm -g pnpm` | `winget pnpm.pnpm` | `cmd:pnpm` | `cmd:pnpm` |
+| `js.typescript` | TypeScript | 1 | `npm -g typescript` | `npm -g typescript` | `npm-g` | `cmd:tsc` | `cmd:tsc` |
+| `js.tsnode` | ts-node | 2 | `npm -g ts-node` | `npm -g ts-node` | `npm-g` | `cmd:ts-node` | `cmd:ts-node` |
+| `ai.claude` | Claude Code | 2 | `npm -g @anthropic-ai/claude-code` | `npm -g @anthropic-ai/claude-code` | `npm-g` | `cmd:claude` | `cmd:claude` |
+| `ai.codex` | Codex CLI | 2 | `npm -g @openai/codex` | `npm -g @openai/codex` | `npm-g` | `cmd:codex` | `cmd:codex` |
+| `ai.opencode` | OpenCode | 2 | `npm -g opencode-ai` | `npm -g opencode-ai` | `npm-g` | `cmd:opencode` | `cmd:opencode` |
+| `ai.jcode` | jcode | 2 | `brew tap 1jehuang/jcode` | manual | manual | `cmd:jcode` | `cmd:jcode` |
+| `ai.copilot` | Copilot CLI | 3 | `npm -g @github/copilot` | `npm -g @github/copilot` | `npm-g` | `cmd:copilot` | `cmd:copilot` |
 
 ## Phase 5 — Containers, Kubernetes and cloud
 
-| Capability | Name | Tier | macOS | Linux | Windows | Check |
-|---|---|---|---|---|---|---|
-| `ops.orbstack` | OrbStack | req | `brew --cask orbstack` | — | — | `app:/Applications/OrbStack.app` |
-| `ops.docker` | Docker Desktop | 3 | `brew --cask docker` | `apt docker.io` | `winget Docker.DockerDesktop` | `app:/Applications/Docker.app\|/usr/bin/docker` |
-| `ops.kubectl` | kubectl | 2 | `brew kubectl` | `apt kubectl` | `winget Kubernetes.kubectl` | `cmd:kubectl` |
-| `ops.helm` | Helm | 2 | `brew helm` | `snap helm` | `winget Helm.Helm` | `cmd:helm` |
-| `ops.lazydocker` | lazydocker | 2 | `brew lazydocker` | `script` | `winget jesseduffield.lazydocker` | `cmd:lazydocker` |
-| `ops.awscli` | AWS CLI | 2 | `brew awscli` | `snap aws-cli` | `winget Amazon.AWSCLI` | `cmd:aws` |
-| `ops.k9s` | k9s | 3 | `brew k9s` | `snap k9s` | `winget derailed.k9s` | `cmd:k9s` |
-| `ops.terraform` | Terraform | 3 | `brew terraform` | `apt terraform` | `winget Hashicorp.Terraform` | `cmd:terraform` |
-| `ops.flyctl` | flyctl | 3 | `brew flyctl` | `script` | `winget fly-io.flyctl` | `cmd:flyctl` |
-| `ops.gcloud` | Google Cloud SDK | 3 | `brew --cask google-cloud-sdk` | `snap google-cloud-sdk` | `winget Google.CloudSDK` | `cmd:gcloud` |
-| `ops.azure` | Azure CLI | 3 | `brew azure-cli` | `snap azure-cli` | `winget Microsoft.AzureCLI` | `cmd:az` |
+| Capability | Name | Tier | macOS | Linux | Windows | Check (bash) | Check (Windows) |
+|---|---|---|---|---|---|---|---|
+| `ops.orbstack` | OrbStack | req | `brew --cask orbstack` | — | — | `app:/Applications/OrbStack.app` | `na` |
+| `ops.docker` | Docker Desktop | 3 | `brew --cask docker` | `apt docker.io` | `winget Docker.DockerDesktop` | `app:/Applications/Docker.app\|/usr/bin/docker` | `any:cmd:docker\|app:C:\Program Files\Docker\Docker\Docker Desktop.exe` |
+| `ops.kubectl` | kubectl | 2 | `brew kubectl` | `apt kubectl` | `winget Kubernetes.kubectl` | `cmd:kubectl` | `cmd:kubectl` |
+| `ops.helm` | Helm | 2 | `brew helm` | `snap helm` | `winget Helm.Helm` | `cmd:helm` | `cmd:helm` |
+| `ops.lazydocker` | lazydocker | 2 | `brew lazydocker` | `script` | `winget JesseDuffield.Lazydocker` | `cmd:lazydocker` | `cmd:lazydocker` |
+| `ops.awscli` | AWS CLI | 2 | `brew awscli` | `snap aws-cli` | `winget Amazon.AWSCLI` | `cmd:aws` | `cmd:aws` |
+| `ops.k9s` | k9s | 3 | `brew k9s` | `snap k9s` | `winget Derailed.k9s` | `cmd:k9s` | `cmd:k9s` |
+| `ops.terraform` | Terraform | 3 | `brew terraform` | `apt terraform` | `winget Hashicorp.Terraform` | `cmd:terraform` | `cmd:terraform` |
+| `ops.flyctl` | flyctl | 3 | `brew flyctl` | `script` | `winget Fly-io.flyctl` | `cmd:flyctl` | `cmd:flyctl` |
+| `ops.gcloud` | Google Cloud SDK | 3 | `brew --cask google-cloud-sdk` | `snap google-cloud-sdk` | `winget Google.CloudSDK` | `cmd:gcloud` | `cmd:gcloud` |
+| `ops.azure` | Azure CLI | 3 | `brew azure-cli` | `snap azure-cli` | `winget Microsoft.AzureCLI` | `cmd:az` | `cmd:az` |
 
 ## Phase 6 — Databases and local HTTPS
 
-| Capability | Name | Tier | macOS | Linux | Windows | Check |
-|---|---|---|---|---|---|---|
-| `data.libpq` | PostgreSQL client | 2 | `brew libpq` | `apt postgresql-client` | `winget PostgreSQL.PostgreSQL.16` | `app:/usr/bin/psql\|/opt/homebrew/opt/libpq/bin/psql\|/usr/local/opt/libpq/bin/psql` |
-| `data.rediscli` | redis-cli | 2 | `brew redis` | `apt redis-tools` | — | `cmd:redis-cli` |
-| `data.pgcli` | pgcli | 2 | `brew pgcli` | `apt pgcli` | `uv-tool` | `cmd:pgcli` |
-| `data.mkcert` | mkcert | 2 | `brew mkcert` | `apt mkcert` | `winget FiloSottile.mkcert` | `cmd:mkcert` |
-| `data.nss` | NSS tools | 2 | `brew nss` | `apt libnss3-tools` | — | `pkg:` |
-| `data.tableplus` | TablePlus | 2 | `brew --cask tableplus` | — | `winget TablePlus.TablePlus` | `app:/Applications/TablePlus.app` |
+| Capability | Name | Tier | macOS | Linux | Windows | Check (bash) | Check (Windows) |
+|---|---|---|---|---|---|---|---|
+| `data.libpq` | PostgreSQL client | 2 | `brew libpq` | `apt postgresql-client` | `winget PostgreSQL.PostgreSQL.17` | `app:/usr/bin/psql\|/opt/homebrew/opt/libpq/bin/psql\|/usr/local/opt/libpq/bin/psql` | `any:cmd:psql\|app:C:\Program Files\PostgreSQL\17\bin\psql.exe\|app:%LOCALAPPDATA%\Programs\PostgreSQL\17\bin\psql.exe` |
+| `data.rediscli` | redis-cli | 2 | `brew redis` | `apt redis-tools` | — | `cmd:redis-cli` | `na` |
+| `data.pgcli` | pgcli | 2 | `brew pgcli` | `apt pgcli` | `uv-tool` | `cmd:pgcli` | `cmd:pgcli` |
+| `data.mkcert` | mkcert | 2 | `brew mkcert` | `apt mkcert` | `winget FiloSottile.mkcert` | `cmd:mkcert` | `cmd:mkcert` |
+| `data.nss` | NSS tools | 2 | `brew nss` | `apt libnss3-tools` | — | `pkg:` | `na` |
+| `data.tableplus` | TablePlus | 2 | `brew --cask tableplus` | — | `winget TablePlus.TablePlus` | `app:/Applications/TablePlus.app` | `any:cmd:tableplus\|app:C:\Program Files\TablePlus\TablePlus.exe\|app:%LOCALAPPDATA%\Programs\TablePlus\TablePlus.exe` |
 
 ## Phase 7 — Editors and apps
 
-| Capability | Name | Tier | macOS | Linux | Windows | Check |
-|---|---|---|---|---|---|---|
-| `app.chrome` | Google Chrome | 1 | `brew --cask google-chrome` | `chrome .deb` | `winget Google.Chrome` | `app:/Applications/Google Chrome.app\|/usr/bin/google-chrome\|/usr/bin/google-chrome-stable` |
-| `app.vscode` | VS Code | 1 | `brew --cask visual-studio-code` | `snap code` | `winget Microsoft.VisualStudioCode` | `app:/Applications/Visual Studio Code.app\|/usr/bin/code\|/snap/bin/code` |
-| `app.warp` | Warp | 1 | `brew --cask warp` | — | — | `app:/Applications/Warp.app` |
-| `app.raycast` | Raycast | 1 | `brew --cask raycast` | — | — | `app:/Applications/Raycast.app` |
-| `app.intellij` | IntelliJ IDEA CE | 2 | `brew --cask intellij-idea-ce` | `snap intellij-idea-community` | `winget JetBrains.IntelliJIDEA.Community` | `app:/Applications/IntelliJ IDEA CE.app\|/snap/bin/intellij-idea-community` |
-| `app.iterm2` | iTerm2 | 2 | `brew --cask iterm2` | — | — | `app:/Applications/iTerm.app` |
-| `app.obsidian` | Obsidian | 3 | `brew --cask obsidian` | — | `winget Obsidian.Obsidian` | `app:/Applications/Obsidian.app` |
-| `app.postman` | Postman | 3 | `brew --cask postman` | `snap postman` | `winget Postman.Postman` | `app:/Applications/Postman.app\|/snap/bin/postman` |
-| `app.stats` | Stats | 3 | `brew --cask stats` | — | — | `app:/Applications/Stats.app` |
-| `app.rectangle` | Rectangle | 3 | `brew --cask rectangle` | — | — | `app:/Applications/Rectangle.app` |
-| `app.alt-tab` | AltTab | 3 | `brew --cask alt-tab` | — | — | `app:/Applications/AltTab.app` |
-| `app.dbeaver` | DBeaver CE | 3 | — | `snap dbeaver-ce` | `winget dbeaver.dbeaver` | `app:/snap/bin/dbeaver-ce` |
-| `app.ulauncher` | Ulauncher | 3 | — | `snap ulauncher` | — | `cmd:ulauncher` |
-| `macos.mas` | mas | 3 | `brew mas` | — | — | `cmd:mas` |
-| `macos.swiftlint` | SwiftLint | 3 | `brew swiftlint` | — | — | `cmd:swiftlint` |
-| `macos.xcbeautify` | xcbeautify | 3 | `brew xcbeautify` | — | — | `cmd:xcbeautify` |
+| Capability | Name | Tier | macOS | Linux | Windows | Check (bash) | Check (Windows) |
+|---|---|---|---|---|---|---|---|
+| `app.chrome` | Google Chrome | 1 | `brew --cask google-chrome` | `chrome .deb` | `winget Google.Chrome` | `app:/Applications/Google Chrome.app\|/usr/bin/google-chrome\|/usr/bin/google-chrome-stable` | `app:C:\Program Files\Google\Chrome\Application\chrome.exe\|C:\Program Files (x86)\Google\Chrome\Application\chrome.exe` |
+| `app.vscode` | VS Code | 1 | `brew --cask visual-studio-code` | `snap code` | `winget Microsoft.VisualStudioCode` | `app:/Applications/Visual Studio Code.app\|/usr/bin/code\|/snap/bin/code` | `any:cmd:code\|app:%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe\|app:C:\Program Files\Microsoft VS Code\Code.exe` |
+| `app.warp` | Warp | 1 | `brew --cask warp` | — | — | `app:/Applications/Warp.app` | `na` |
+| `app.raycast` | Raycast | 1 | `brew --cask raycast` | — | — | `app:/Applications/Raycast.app` | `na` |
+| `app.intellij` | IntelliJ IDEA CE | 2 | `brew --cask intellij-idea-ce` | `snap intellij-idea-community` | `winget JetBrains.IntelliJIDEA.Community` | `app:/Applications/IntelliJ IDEA CE.app\|/snap/bin/intellij-idea-community` | `any:cmd:idea\|app:C:\Program Files\JetBrains\IntelliJ IDEA Community Edition*\bin\idea64.exe\|app:%LOCALAPPDATA%\Programs\IntelliJ IDEA Community Edition*\bin\idea64.exe` |
+| `app.iterm2` | iTerm2 | 2 | `brew --cask iterm2` | — | — | `app:/Applications/iTerm.app` | `na` |
+| `app.obsidian` | Obsidian | 3 | `brew --cask obsidian` | — | `winget Obsidian.Obsidian` | `app:/Applications/Obsidian.app` | `any:cmd:obsidian\|app:%LOCALAPPDATA%\Obsidian\Obsidian.exe\|app:C:\Program Files\Obsidian\Obsidian.exe` |
+| `app.postman` | Postman | 3 | `brew --cask postman` | `snap postman` | `winget Postman.Postman` | `app:/Applications/Postman.app\|/snap/bin/postman` | `any:cmd:postman\|app:%LOCALAPPDATA%\Postman\Postman.exe\|app:C:\Program Files\Postman\Postman.exe` |
+| `app.stats` | Stats | 3 | `brew --cask stats` | — | — | `app:/Applications/Stats.app` | `na` |
+| `app.rectangle` | Rectangle | 3 | `brew --cask rectangle` | — | — | `app:/Applications/Rectangle.app` | `na` |
+| `app.alt-tab` | AltTab | 3 | `brew --cask alt-tab` | — | — | `app:/Applications/AltTab.app` | `na` |
+| `app.dbeaver` | DBeaver CE | 3 | — | `snap dbeaver-ce` | `winget DBeaver.DBeaver.Community` | `app:/snap/bin/dbeaver-ce` | `any:cmd:dbeaver\|app:C:\Program Files\DBeaver\dbeaver.exe\|app:%LOCALAPPDATA%\DBeaver\dbeaver.exe` |
+| `app.ulauncher` | Ulauncher | 3 | — | `snap ulauncher` | — | `cmd:ulauncher` | `na` |
+| `macos.mas` | mas | 3 | `brew mas` | — | — | `cmd:mas` | `na` |
+| `macos.swiftlint` | SwiftLint | 3 | `brew swiftlint` | — | — | `cmd:swiftlint` | `na` |
+| `macos.xcbeautify` | xcbeautify | 3 | `brew xcbeautify` | — | — | `cmd:xcbeautify` | `na` |
 
 ## Phase 8 — Local AI models
 
-| Capability | Name | Tier | macOS | Linux | Windows | Check |
-|---|---|---|---|---|---|---|
-| `llm.ollama` | Ollama | 4 | `brew ollama` | `script` | `winget Ollama.Ollama` | `cmd:ollama` |
-| `llm.qwen` | Qwen2.5 Coder 7B | 4 | `ollama qwen2.5-coder:7b` | `ollama qwen2.5-coder:7b` | `ollama-model` | `model:qwen2.5-coder` |
-| `llm.llama` | Llama 3.2 3B | 4 | `ollama llama3.2` | `ollama llama3.2` | `ollama-model` | `model:llama3.2` |
-| `llm.nomic` | nomic-embed-text | 4 | `ollama nomic-embed-text` | `ollama nomic-embed-text` | `ollama-model` | `model:nomic-embed-text` |
+| Capability | Name | Tier | macOS | Linux | Windows | Check (bash) | Check (Windows) |
+|---|---|---|---|---|---|---|---|
+| `llm.ollama` | Ollama | 4 | `brew ollama` | `script` | `winget Ollama.Ollama` | `cmd:ollama` | `any:cmd:ollama\|app:%LOCALAPPDATA%\Programs\Ollama\ollama.exe` |
+| `llm.qwen` | Qwen2.5 Coder 7B | 4 | `ollama qwen2.5-coder:7b` | `ollama qwen2.5-coder:7b` | `ollama-model` | `model:qwen2.5-coder` | `model:qwen2.5-coder` |
+| `llm.llama` | Llama 3.2 3B | 4 | `ollama llama3.2` | `ollama llama3.2` | `ollama-model` | `model:llama3.2` | `model:llama3.2` |
+| `llm.nomic` | nomic-embed-text | 4 | `ollama nomic-embed-text` | `ollama nomic-embed-text` | `ollama-model` | `model:nomic-embed-text` | `model:nomic-embed-text` |
 
 ## Phase 9 — Workspace and shell profile
 
-| Capability | Name | Tier | macOS | Linux | Windows | Check |
-|---|---|---|---|---|---|---|
-| `ws.dirs` | Workspace folders | req | action | action | action | `file:~/developer/data-stack` |
-| `ws.datastack` | Local data stack | 2 | action | action | action | `file:~/developer/data-stack/docker-compose.yml` |
-| `ws.shellprofile` | Shell profile | req | action | action | action | `marker:~/.zshrc` |
-| `ws.brewfile` | Brewfile snapshot | 3 | action | — | action | `file:~/developer/Brewfile` |
+| Capability | Name | Tier | macOS | Linux | Windows | Check (bash) | Check (Windows) |
+|---|---|---|---|---|---|---|---|
+| `ws.dirs` | Workspace folders | req | action | action | action | `file:~/developer` | `file:~/dev` |
+| `ws.datastack` | Local data stack | 2 | action | action | action | `file:~/developer/data-stack/docker-compose.yml` | `file:~/dev/data-stack/docker-compose.yml` |
+| `ws.shellprofile` | Shell profile | req | action | action | action | `marker:~/.zshrc\|~/.bashrc\|~/.bash_profile` | `file:~/.devsetup/profile-applied` |
+| `ws.brewfile` | Brewfile snapshot | 3 | action | — | action | `file:~/developer/Brewfile` | `file:~/dev/winget-apps.json` |
 
 ## Phase 10 — Finishing touches
 
-| Capability | Name | Tier | macOS | Linux | Windows | Check |
-|---|---|---|---|---|---|---|
-| `fin.mkcertca` | Trust the local CA | 2 | action | action | action | `never` |
-| `fin.defaults` | macOS tweaks | 3 | action | — | — | `never` |
-| `fin.cleanup` | Cleanup | 3 | action | action | action | `never` |
+| Capability | Name | Tier | macOS | Linux | Windows | Check (bash) | Check (Windows) |
+|---|---|---|---|---|---|---|---|
+| `fin.mkcertca` | Trust the local CA | 2 | action | action | action | `never` | `never` |
+| `fin.defaults` | macOS tweaks | 3 | action | — | — | `never` | `na` |
+| `fin.cleanup` | Cleanup | 3 | action | action | action | `never` | `never` |
 
 ## Available on only one OS
 

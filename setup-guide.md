@@ -390,7 +390,7 @@ There is no selection here. Without this, nothing else can install.
 | zsh-syntax-highlighting | 1 MB | 1 | colours as you type |
 | zsh-completions | 2 MB | 2 | more tab completions |
 
-Not on Windows: `htop`, `tmux`, `wget` (use `curl.exe`), and the three zsh plugins — PowerShell predicts and completes on its own.
+Not on Windows: `htop`, `tmux`, `wget` (use `curl.exe`), and the three zsh plugins — PowerShell predicts and completes on its own. `tree` is already built in (`tree.com`), and `pyenv-win` is a manual install because it has no maintained winget package.
 
 ### Phase 2 — Git and GitHub (~100 MB)
 
@@ -550,11 +550,11 @@ so they are not reachable from the network, all with health checks and named vol
 | Progress | `--status` | `-Status` |
 | Re-check done phases | `--verify` | `-Verify` |
 | One phase | `--phase 3` | `-Phase 3` |
-| Only some capabilities | `--items shell.tree,shell.ripgrep` | — |
+| Only some capabilities | `--items shell.tree,shell.ripgrep` | `-Items shell.tree,shell.ripgrep` |
 | Print removal commands | `--revert-plan` | — |
 | Choose a preset | `--preset standard` | `-Preset standard` |
 | Project check | `--project .` | `-Project .` |
-| Save profile | `--export [file]` | `-Export [file]` |
+| Save profile | `--export <file>` | `-Export <file>` |
 | Apply profile | `--import <file>` | `-Import <file>` |
 | Validate the catalog | `--selfcheck` | — |
 | Version | `--version` | — |
@@ -575,6 +575,13 @@ Useful combinations:
 ./devsetup.sh --yes --preset standard      # unattended, in a bootstrap script
 ./devsetup.sh --dry-run --yes --items shell.tree,shell.ripgrep
 ./devsetup.sh --phase 1 --yes --items shell.tree,shell.ripgrep
+```
+
+On Windows the equivalent rehearsal and install are:
+
+```powershell
+.\devsetup.ps1 -DryRun -Yes -Phase 1 -Items shell.ripgrep,shell.fd
+.\devsetup.ps1 -Phase 1 -Yes -Items shell.ripgrep,shell.fd
 ```
 
 `--phase` runs Phase 0 first (CLT, Rosetta, Homebrew). On a machine with no
@@ -797,11 +804,11 @@ Be honest about what has been exercised where.
 
 | Script | Validated on | Notes |
 |---|---|---|
-| `devsetup.sh`, `devsetup-macos.sh`, `devsetup-linux.sh` | macOS 27 arm64 and Linux (via the resolver override) — `bash -n`, `--selfcheck`, `--audit`, `--status`, `--dry-run --yes` for every preset, `--items`, `--revert-plan`, and a sandboxed install with a fake Homebrew | The Xcode GUI dialog, Rosetta install and sudo password still need a human at the keyboard |
-| `tools/selftest.sh` | 51 assertions pass on macOS 27 arm64: presets, flag order, inert dry-run (no state/log/profile), `--items`, `--revert-plan`, phase headings, out-of-scope wording, per-OS tool picks, catalog-reference freshness, dotfile idempotency, symlinks, unbalanced markers, preset escalation, exit codes, resolver per platform | Real package-manager installs use a fake `brew`; CI performs a real `tree` + `ripgrep` install and removal |
-| `tools/selftest.ps1` | 22 assertions pass under `pwsh` 7.4 on Linux: parse, dispatch, dry-run inertness, block idempotency, import overrides, catalog integrity, project exit codes | Not yet run on Windows PowerShell 5.1, and winget installs are skipped where winget is absent |
+| `devsetup.sh`, `devsetup-macos.sh`, `devsetup-linux.sh` | macOS 27 arm64 and WSL Ubuntu 26.04 x86_64 — `bash -n`, `--selfcheck`, `--audit`, `--status`, `--dry-run --yes` for every preset, `--items`, `--revert-plan`, and a real `apt` install/removal of `tree` + `ripgrep` | The Xcode GUI dialog, Rosetta install and a passworded sudo prompt still need a human at the keyboard |
+| `tools/selftest.sh` | 54 assertions pass on WSL Ubuntu 26.04 (bash 5.3): presets, flag order, inert dry-run (no state/log/profile), `--items`, `--revert-plan`, phase headings, out-of-scope wording, per-OS tool picks, catalog-reference freshness, dotfile idempotency, symlinks, unbalanced markers, preset escalation, exit codes, resolver per platform, missing-sudo exit 3 | Real package-manager installs use a fake `brew`; WSL also ran a real `tree` + `ripgrep` apt install and removal |
+| `tools/selftest.ps1` | 30 assertions pass on Windows 11 (10.0.26300) under Windows PowerShell 5.1.26100: parse, dispatch, dry-run inertness, read-only no-state-dir, `-Items`, `-DryRun -Export`/`-Reset`, missing-profile exit code, block idempotency, import overrides, catalog integrity, project exit codes | A real `winget` install/removal of `ripgrep` + `fd` was also run on that machine |
 | `tools/check-parity.sh` | Verified: both catalogs expose the same 88 capability keys | Only compares keys, not packages or checks |
-| `devsetup.ps1` | **not executed** | Written against PowerShell 5.1 syntax but no Windows host or `pwsh` was available. Treat as beta until `-DryRun -Yes` passes on a real machine |
+| `devsetup.ps1` | **executed on Windows 11, PowerShell 5.1** — `-Help`, `-Audit`, `-Status`, `-Verify`, `-Phase 0`, all five presets with `-DryRun -Yes`, `-Project`, `-Export`, `-Import`, `-Reset`, `-Items`, plus a real `winget` install and removal; the macOS/Linux-specific branches still need a separate host | The first real run on Windows; treat unusual package IDs as patch releases |
 
 Before relying on either:
 
@@ -851,8 +858,9 @@ mkdir -p pwsh && tar -xzf pwsh.tar.gz -C pwsh && chmod +x pwsh/pwsh
 ./pwsh/pwsh -NoProfile -File tools/selftest.ps1
 ```
 
-That validates the logic, not the platform: winget, the PowerShell profile path
-and the Windows-specific checks still need one real run on Windows.
+That validates the logic on a non-Windows host. A real Windows run is still the
+right check after changing a winget id, a profile path or a Windows-specific
+probe; the current release has had one on Windows 11 with PowerShell 5.1.
 
 ---
 

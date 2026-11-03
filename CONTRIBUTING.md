@@ -181,6 +181,7 @@ forever and `--audit` will lie. Common forms:
 |---|---|
 | `cmd:foo` | the binary is on `PATH` under that name |
 | `cmd:foo|bar` | the binary is named differently per platform (`bat`/`batcat`) |
+| `any:cmd:foo\|app:C:\...` | Windows: accept either the command or a GUI install path |
 | `pkg:` | the package manager should report it |
 | `file:/path` or `app:/Applications/X.app` | it installs no binary on `PATH` |
 | `marker:~/.zshrc` | the item is "this block is present" |

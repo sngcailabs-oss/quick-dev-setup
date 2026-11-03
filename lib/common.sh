@@ -46,6 +46,7 @@ READ_ONLY=0
 HAD_FAILURE=0
 ITEM_FILTER=""
 ITEM_FILTER_GIVEN=0
+# shellcheck disable=SC2034  # read by lib/platform-macos.sh
 CLT_CACHE=""
 NEEDS_INPUT_SUMMARY=()
 
@@ -267,9 +268,9 @@ load_catalog() {
         add_item "llm.llama"                   "Llama 3.2 3B"          2000 "general purpose small model"                     4   "model:llama3.2"
         add_item "llm.nomic"                   "nomic-embed-text"      274  "embeddings for RAG"                              4   "model:nomic-embed-text"
         ;;
-    9)  add_item "ws.dirs"                     "Workspace folders"     0    "a developer folder per kind of work"    req "file:~/developer/data-stack"
+    9)  add_item "ws.dirs"                     "Workspace folders"     0    "a developer folder per kind of work"    req "file:~/developer"
         add_item "ws.datastack"                "Local data stack"      0    "Postgres, MySQL, MariaDB, Redis, Chroma"         2   "file:~/developer/data-stack/docker-compose.yml"
-        add_item "ws.shellprofile"             "Shell profile"         0    "PATH and aliases, inside a marked block"         req "marker:~/.zshrc"
+        add_item "ws.shellprofile"             "Shell profile"         0    "PATH and aliases, inside a marked block"         req "marker:~/.zshrc|~/.bashrc|~/.bash_profile"
         add_item "ws.brewfile"                 "Brewfile snapshot"     0    "rebuild this machine from one file"              3   "file:~/developer/Brewfile"
         ;;
     10) add_item "fin.mkcertca"                "Trust the local CA"    0    "browsers stop warning on localhost"              2   "never"
@@ -572,7 +573,13 @@ check_item() {
         cmd)    check_any_cmd "$arg" ;;
         pkg)    pkg_installed "$type" "$pkg" ;;
         app|file) check_any_path "$arg" ;;
-        marker) grep -q '>>> devsetup >>>' "$(expand_tilde "$arg")" 2>/dev/null ;;
+        marker)
+            local mf
+            for mf in ${arg//|/ }; do
+                if grep -q '>>> devsetup >>>' "$(expand_tilde "$mf")" 2>/dev/null; then return 0; fi
+            done
+            return 1
+            ;;
         node)   has_cmd fnm && fnm list 2>/dev/null | grep -q "v${arg}" ;;
         py)     has_cmd uv && uv python list 2>/dev/null | grep -q "$arg" ;;
         model)  has_cmd ollama && ollama list 2>/dev/null | grep -q "$arg" ;;

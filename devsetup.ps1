@@ -32,7 +32,8 @@ param(
     [string]$Project,
     [string]$Export,
     [string]$Import,
-    [switch]$Help
+    [switch]$Help,
+    [string]$Items
 )
 
 $ErrorActionPreference = 'Continue'
@@ -42,22 +43,29 @@ $Script:Prog = 'devsetup.ps1'
 $Script:DryRun  = [bool]$DryRun
 $Script:AssumeYes = [bool]$Yes
 $Script:PresetName = if ($Preset) { $Preset } else { 'standard' }
+$Script:PresetGiven = [bool]$Preset
 $Script:PresetLevel = 2
 $Script:Failures = @()
+$Script:NeedsInput = @()
 $Script:Cat = @()
 $Script:Overrides = @{}
+$Script:ReadOnly = $false
 $Script:NoWrite = $false
 $Script:Sel = @()
 $Script:Inst = @()
+$Script:ItemFilter = @()
+$Script:ItemFilterGiven = $false
 
 # -- Output helpers ----------------------------------------------------------
-function Info    { param($m) Write-Host "i   $m" -ForegroundColor Cyan }
-function Success { param($m) Write-Host "OK  $m" -ForegroundColor Green }
-function Warn    { param($m) Write-Host "!   $m" -ForegroundColor Yellow }
-function Fail    { param($m) Write-Host "X   $m" -ForegroundColor Red }
-function Step    { param($m) Write-Host "    $m" -ForegroundColor DarkGray }
+# Everything written here is also appended to the run log, except in read-only
+# and dry-run modes where no log file is created at all.
+function Info    { param($m) Write-Host "i   $m" -ForegroundColor Cyan;   Log-Line "i  $m" }
+function Success { param($m) Write-Host "OK  $m" -ForegroundColor Green;  Log-Line "OK $m" }
+function Warn    { param($m) Write-Host "!   $m" -ForegroundColor Yellow; Log-Line "!  $m" }
+function Fail    { param($m) Write-Host "X   $m" -ForegroundColor Red;    Log-Line "X  $m" }
+function Step    { param($m) Write-Host "    $m" -ForegroundColor DarkGray; Log-Line "   $m" }
 function Rule    { Write-Host ('-' * 68) -ForegroundColor DarkCyan }
-function Header  { param($m) Write-Host ''; Rule; Write-Host "  $m" -ForegroundColor Cyan; Rule }
+function Header  { param($m) Write-Host ''; Rule; Write-Host "  $m" -ForegroundColor Cyan; Rule; Log-Line "== $m ==" }
 
 # -- State -------------------------------------------------------------------
 $Script:StateDir = if ($env:DEVSETUP_STATE_DIR) { $env:DEVSETUP_STATE_DIR } else { Join-Path $env:LOCALAPPDATA 'devsetup' }
@@ -66,24 +74,47 @@ $Script:ProfileFile = Join-Path $Script:StateDir 'profile.tsv'
 $Script:LogFile = Join-Path $Script:StateDir ("setup-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $Script:State = @{}
 
+function Write-TextFile {
+    # UTF-8 by default without a BOM, because Windows PowerShell 5.1's
+    # Set-Content -Encoding UTF8 writes a BOM that then leaks into state and
+    # profile files read by the Bash side. The PowerShell profile itself is
+    # written with a BOM, which PowerShell 5.1 needs to read non-ASCII content.
+    param($Path, $Lines, [switch]$Bom)
+    $dir = Split-Path $Path -Parent
+    if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $utf8 = New-Object System.Text.UTF8Encoding([bool]$Bom)
+    # LF, not CRLF: state and profile files are shared with the Bash side, and
+    # a trailing CR would turn value "1" into "1\r" there.
+    $text = ((@($Lines) | ForEach-Object { "$_" }) -join "`n") + "`n"
+    [System.IO.File]::WriteAllText($Path, $text, $utf8)
+}
+
 function Initialize-State {
+    $Script:State = @{}
+    if (Test-Path $Script:StateFile) {
+        foreach ($line in (Get-Content $Script:StateFile -ErrorAction SilentlyContinue)) {
+            if ($line -match '^([^=]+)=(.*)$') { $Script:State[$Matches[1]] = $Matches[2] }
+        }
+    }
+    if ($Script:DryRun -or $Script:NoWrite -or $Script:ReadOnly) {
+        $Script:LogFile = $null
+        return
+    }
     if (-not (Test-Path $Script:StateDir)) { New-Item -ItemType Directory -Path $Script:StateDir -Force | Out-Null }
     if (-not (Test-Path $Script:StateFile)) { New-Item -ItemType File -Path $Script:StateFile -Force | Out-Null }
-    $Script:State = @{}
-    foreach ($line in (Get-Content $Script:StateFile -ErrorAction SilentlyContinue)) {
-        if ($line -match '^([^=]+)=(.*)$') { $Script:State[$Matches[1]] = $Matches[2] }
-    }
     if (-not (Test-Path $Script:LogFile)) { New-Item -ItemType File -Path $Script:LogFile -Force | Out-Null }
 }
 
 function Save-State {
+    if ($Script:DryRun -or $Script:NoWrite -or $Script:ReadOnly) { return }
     $out = @()
     foreach ($k in $Script:State.Keys) { $out += "$k=$($Script:State[$k])" }
-    Set-Content -Path $Script:StateFile -Value $out -Encoding UTF8
+    Write-TextFile $Script:StateFile $out
 }
 
 function Log-Line {
     param($m)
+    if (-not $Script:LogFile) { return }
     Add-Content -Path $Script:LogFile -Value ("[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m)
 }
 
@@ -106,7 +137,7 @@ function Test-Skipped {
 
 function Set-Skips {
     param($p, $skips)
-    if ($Script:DryRun) { return }
+    if ($Script:DryRun -or $Script:NoWrite -or $Script:ReadOnly) { return }
     $Script:State["SKIP_PHASE_$p"] = $skips
     Save-State
 }
@@ -216,7 +247,7 @@ function Get-Catalog {
         }
         5 {
             Add-Item 'ops.orbstack'      'OrbStack'         250  'macOS only, use Docker Desktop or WSL2'      1   'na'
-            Add-Item 'ops.docker'        'Docker Desktop'   1200 'containers plus the WSL2 backend'            1   'cmd:docker'
+            Add-Item 'ops.docker'        'Docker Desktop'   1200 'containers plus the WSL2 backend'            1   'any:cmd:docker|app:C:\Program Files\Docker\Docker\Docker Desktop.exe'
             Add-Item 'ops.kubectl'       'kubectl'          60   'talk to Kubernetes clusters'                 2   'cmd:kubectl'
             Add-Item 'ops.helm'          'Helm'             20   'Kubernetes package manager'                  2   'cmd:helm'
             Add-Item 'ops.lazydocker'    'lazydocker'       15   'terminal UI for containers'                  2   'cmd:lazydocker'
@@ -228,39 +259,39 @@ function Get-Catalog {
             Add-Item 'ops.azure'         'Azure CLI'        400  'az from the terminal'                        3   'cmd:az'
         }
         6 {
-            Add-Item 'data.libpq'        'PostgreSQL'       400  'psql client and server'                      2   'cmd:psql'
+            Add-Item 'data.libpq'        'PostgreSQL 17'    400  'psql client and server'                      2   'any:cmd:psql|app:C:\Program Files\PostgreSQL\17\bin\psql.exe|app:%LOCALAPPDATA%\Programs\PostgreSQL\17\bin\psql.exe'
             Add-Item 'data.rediscli'     'redis-cli'        10   'use the Redis container in the data stack'   2   'na'
             Add-Item 'data.pgcli'        'pgcli'            15   'psql with autocomplete'                      2   'cmd:pgcli'
             Add-Item 'data.mkcert'       'mkcert'           5    'trusted HTTPS on localhost'                  2   'cmd:mkcert'
             Add-Item 'data.nss'          'NSS tools'        3    'bundled with Windows already'                2   'na'
-            Add-Item 'data.tableplus'    'TablePlus'        150  'database GUI'                                2   'cmd:tableplus'
+            Add-Item 'data.tableplus'    'TablePlus'        150  'database GUI'                                2   'any:cmd:tableplus|app:C:\Program Files\TablePlus\TablePlus.exe|app:%LOCALAPPDATA%\Programs\TablePlus\TablePlus.exe'
         }
         7 {
-            Add-Item 'app.chrome'        'Google Chrome'          250  'the browser everything is tested in'    1   'file:C:\Program Files\Google\Chrome\Application\chrome.exe'
-            Add-Item 'app.vscode'        'VS Code'                350  'editor with the extensions you need'    1   'cmd:code'
+            Add-Item 'app.chrome'        'Google Chrome'          250  'the browser everything is tested in'    1   'app:C:\Program Files\Google\Chrome\Application\chrome.exe|C:\Program Files (x86)\Google\Chrome\Application\chrome.exe'
+            Add-Item 'app.vscode'        'VS Code'                350  'editor with the extensions you need'    1   'any:cmd:code|app:%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe|app:C:\Program Files\Microsoft VS Code\Code.exe'
             Add-Item 'app.warp'          'Warp'                   150  'macOS only, Windows Terminal ships built in' 1 'na'
             Add-Item 'app.raycast'       'Raycast'                100  'macOS only, PowerToys Run is the equivalent' 1 'na'
-            Add-Item 'app.intellij'      'IntelliJ IDEA CE'       1200 'Java and Kotlin IDE'                    2   'cmd:idea'
+            Add-Item 'app.intellij'      'IntelliJ IDEA CE'       1200 'Java and Kotlin IDE'                    2   'any:cmd:idea|app:C:\Program Files\JetBrains\IntelliJ IDEA Community Edition*\bin\idea64.exe|app:%LOCALAPPDATA%\Programs\IntelliJ IDEA Community Edition*\bin\idea64.exe'
             Add-Item 'app.iterm2'        'iTerm2'                 50   'macOS only'                             2   'na'
-            Add-Item 'app.obsidian'      'Obsidian'               200  'markdown notes for architecture docs'   3   'cmd:obsidian'
-            Add-Item 'app.postman'       'Postman'                250  'API testing GUI'                        3   'cmd:postman'
+            Add-Item 'app.obsidian'      'Obsidian'               200  'markdown notes for architecture docs'   3   'any:cmd:obsidian|app:%LOCALAPPDATA%\Obsidian\Obsidian.exe|app:C:\Program Files\Obsidian\Obsidian.exe'
+            Add-Item 'app.postman'       'Postman'                250  'API testing GUI'                        3   'any:cmd:postman|app:%LOCALAPPDATA%\Postman\Postman.exe|app:C:\Program Files\Postman\Postman.exe'
             Add-Item 'app.stats'         'Stats'                  15   'macOS only'                             3   'na'
             Add-Item 'app.rectangle'     'Rectangle'              15   'macOS only, PowerToys FancyZones is the equivalent' 3 'na'
             Add-Item 'app.alt-tab'       'AltTab'                 10   'macOS only, Alt-Tab is built in on Windows' 3 'na'
-            Add-Item 'app.dbeaver'       'DBeaver CE'             400  'universal database GUI'                 3   'file:C:\Program Files\DBeaver\dbeaver.exe'
+            Add-Item 'app.dbeaver'       'DBeaver CE'             400  'universal database GUI'                 3   'any:cmd:dbeaver|app:C:\Program Files\DBeaver\dbeaver.exe|app:%LOCALAPPDATA%\DBeaver\dbeaver.exe'
             Add-Item 'app.ulauncher'     'Ulauncher'              20   'Linux only, PowerToys Run is the equivalent' 3 'na'
             Add-Item 'macos.mas'         'mas'                    5    'macOS only'                             3   'na'
             Add-Item 'macos.swiftlint'   'SwiftLint'              20   'macOS only'                             3   'na'
             Add-Item 'macos.xcbeautify'  'xcbeautify'             5    'macOS only'                             3   'na'
         }
         8 {
-            Add-Item 'llm.ollama'        'Ollama'            500  'run LLMs locally'                           4   'cmd:ollama'
+            Add-Item 'llm.ollama'        'Ollama'            500  'run LLMs locally'                           4   'any:cmd:ollama|app:%LOCALAPPDATA%\Programs\Ollama\ollama.exe'
             Add-Item 'llm.qwen'          'Qwen2.5 Coder 7B'  4700 'best small coding model'                    4   'model:qwen2.5-coder'
             Add-Item 'llm.llama'         'Llama 3.2 3B'      2000 'general purpose small model'                4   'model:llama3.2'
             Add-Item 'llm.nomic'         'nomic-embed-text'  274  'embeddings for RAG'                         4   'model:nomic-embed-text'
         }
         9 {
-            Add-Item 'ws.dirs'           'Workspace folders' 0    'a dev folder with one folder per kind of work' 'req' 'file:~/dev/data-stack'
+            Add-Item 'ws.dirs'           'Workspace folders' 0    'a dev folder with one folder per kind of work' 'req' 'file:~/dev'
             Add-Item 'ws.datastack'      'Local data stack'  0    'Postgres, MySQL, MariaDB, Redis, Chroma'     2    'file:~/dev/data-stack/docker-compose.yml'
             Add-Item 'ws.shellprofile'   'PowerShell profile' 0   'PATH and aliases, inside a marked block'     'req' 'file:~/.devsetup/profile-applied'
             Add-Item 'ws.brewfile'       'winget snapshot'   0    'rebuild this machine from one file'          3    'file:~/dev/winget-apps.json'
@@ -282,7 +313,7 @@ $Script:WinMap = @{
     'shell.bat'                 = @('winget','sharkdp.bat')
     'shell.ripgrep'             = @('winget','BurntSushi.ripgrep.MSVC')
     'shell.fd'                  = @('winget','sharkdp.fd')
-    'shell.tree'                = @('winget','tree')
+    'shell.tree'                = @('builtin','tree.com')
     'shell.jq'                  = @('winget','jqlang.jq')
     'shell.tldr'                = @('winget','tldr-pages.tlrc')
     'shell.zoxide'              = @('winget','ajeetdsouza.zoxide')
@@ -303,7 +334,7 @@ $Script:WinMap = @{
     'lang.java21'               = @('winget','EclipseAdoptium.Temurin.21.JDK')
     'lang.go'                   = @('winget','GoLang.Go')
     'lang.bun'                  = @('winget','Oven-sh.Bun')
-    'lang.pyenv'                = @('winget','pyenv-win.pyenv-win')
+    'lang.pyenv'                = @('manual','Install pyenv-win from https://github.com/pyenv-win/pyenv-win')
     'lang.rust'                 = @('winget','Rustlang.Rustup')
     'js.pnpm'                   = @('winget','pnpm.pnpm')
     'js.typescript'             = @('npm-g','typescript')
@@ -316,18 +347,18 @@ $Script:WinMap = @{
     'ops.docker'                = @('winget','Docker.DockerDesktop')
     'ops.kubectl'               = @('winget','Kubernetes.kubectl')
     'ops.helm'                  = @('winget','Helm.Helm')
-    'ops.lazydocker'            = @('winget','jesseduffield.lazydocker')
+    'ops.lazydocker'            = @('winget','JesseDuffield.Lazydocker')
     'ops.awscli'                = @('winget','Amazon.AWSCLI')
-    'ops.k9s'                   = @('winget','derailed.k9s')
+    'ops.k9s'                   = @('winget','Derailed.k9s')
     'ops.terraform'             = @('winget','Hashicorp.Terraform')
-    'ops.flyctl'                = @('winget','fly-io.flyctl')
+    'ops.flyctl'                = @('winget','Fly-io.flyctl')
     'ops.gcloud'                = @('winget','Google.CloudSDK')
     'ops.azure'                 = @('winget','Microsoft.AzureCLI')
-    'data.libpq'                = @('winget','PostgreSQL.PostgreSQL.16')
+    'data.libpq'                = @('winget','PostgreSQL.PostgreSQL.17')
     'data.pgcli'                = @('uv-tool','pgcli')
     'data.mkcert'               = @('winget','FiloSottile.mkcert')
     'data.tableplus'            = @('winget','TablePlus.TablePlus')
-    'app.dbeaver'               = @('winget','dbeaver.dbeaver')
+    'app.dbeaver'               = @('winget','DBeaver.DBeaver.Community')
     'app.chrome'                = @('winget','Google.Chrome')
     'app.vscode'                = @('winget','Microsoft.VisualStudioCode')
     'app.intellij'              = @('winget','JetBrains.IntelliJIDEA.Community')
@@ -351,10 +382,59 @@ function Resolve-Capability {
     return @('na','')
 }
 
+# -- Path refresh ------------------------------------------------------------
+# A winget install updates the machine/user PATH in the registry, but the
+# current process keeps its old copy until it is restarted. Without this, a
+# tool installed in phase 1 shows as missing in phase 2, and the next
+# installer cannot find it. Merge the registry values back into this process.
+function Update-SessionPath {
+    $parts = @()
+    $parts += ($env:Path -split ';')
+    $parts += ([Environment]::GetEnvironmentVariable('Path','Machine') -split ';')
+    $parts += ([Environment]::GetEnvironmentVariable('Path','User') -split ';')
+    $parts += @(
+        (Join-Path $env:APPDATA 'npm'),
+        (Join-Path $env:USERPROFILE '.local\bin'),
+        (Join-Path $env:USERPROFILE '.cargo\bin'),
+        (Join-Path $env:USERPROFILE '.bun\bin'),
+        (Join-Path $env:USERPROFILE 'go\bin')
+    )
+    $env:Path = (($parts | Where-Object { $_ } | Select-Object -Unique) -join ';')
+}
+
+# fnm installs Node into its own directory and only exports it through
+# `fnm env`. Calling that here makes node/npm usable in the same run, which is
+# what phase 4 needs on a machine where Node did not exist before phase 3.
+function Enable-NodeEnv {
+    if (-not (Get-Command fnm -ErrorAction SilentlyContinue)) { return }
+    try {
+        $envText = (& fnm env 2>$null | Out-String)
+        if ($envText) { Invoke-Expression $envText }
+        & fnm use default 2>$null | Out-Null
+    } catch { }
+}
+
 # -- Checks ------------------------------------------------------------------
 function Expand-Path {
     param($p)
-    return $p.Replace('~', $env:USERPROFILE)
+    $v = $p.Replace('~', $env:USERPROFILE)
+    return [Environment]::ExpandEnvironmentVariables($v)
+}
+
+function Test-AnyCommand {
+    param($Arg)
+    foreach ($c in ($Arg -split '\|')) {
+        if (Get-Command $c.Trim() -ErrorAction SilentlyContinue) { return $true }
+    }
+    return $false
+}
+
+function Test-AnyPath {
+    param($Arg)
+    foreach ($p in ($Arg -split '\|')) {
+        if (Test-Path (Expand-Path $p.Trim())) { return $true }
+    }
+    return $false
 }
 
 function Get-JavaMajor {
@@ -376,13 +456,24 @@ function Test-Check {
     switch ($kind) {
         'na'     { return $false }
         'never'  { return $false }
-        'cmd'    { return [bool](Get-Command $arg -ErrorAction SilentlyContinue) }
-        'app'    { return (Test-Path $arg) }
-        'file'   { return (Test-Path (Expand-Path $arg)) }
+        'any'    {
+            # any:cmd:foo|app:C:\... lets a check accept either a PATH command
+            # or a GUI application that installs no command at all.
+            foreach ($part in ($arg -split '\|')) {
+                if (Test-Check $part.Trim() $Type $Pkg) { return $true }
+            }
+            return $false
+        }
+        'cmd'    { return (Test-AnyCommand $arg) }
+        'app'    { return (Test-AnyPath $arg) }
+        'file'   { return (Test-AnyPath $arg) }
         'marker' {
-            $f = Expand-Path $arg
-            if (-not (Test-Path $f)) { return $false }
-            return [bool](Select-String -Path $f -Pattern '>>> devsetup >>>' -Quiet -ErrorAction SilentlyContinue)
+            foreach ($p in ($arg -split '\|')) {
+                $f = Expand-Path $p.Trim()
+                if (-not (Test-Path $f)) { continue }
+                if (Select-String -Path $f -Pattern '>>> devsetup >>>' -Quiet -ErrorAction SilentlyContinue) { return $true }
+            }
+            return $false
         }
         'node'   {
             if (-not (Get-Command fnm -ErrorAction SilentlyContinue)) { return $false }
@@ -400,8 +491,14 @@ function Test-Check {
             return [bool]($list | Select-String -Pattern ([regex]::Escape($arg)) -Quiet)
         }
         'gitcfg' {
+            if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return $false }
             $v = & git config --global $arg 2>$null
-            return [bool]$v
+            if (-not $v) { return $false }
+            if ($arg -eq 'user.email') {
+                $n = & git config --global user.name 2>$null
+                if (-not $n) { return $false }
+            }
+            return $true
         }
         'java21' { return ((Get-JavaMajor) -eq '21') }
         default  { return $false }
@@ -412,6 +509,25 @@ function Test-TierIncluded {
     param($tier)
     if ($tier -eq 'req') { return $true }
     return ([int]$Script:PresetLevel -ge [int]$tier)
+}
+
+# Validate -Items before any phase runs, so a typo fails fast instead of
+# quietly selecting nothing.
+function Test-ItemFilter {
+    param($List)
+    $known = @{}
+    for ($p = 1; $p -le 10; $p++) {
+        Get-Catalog $p | Out-Null
+        foreach ($it in $Script:Cat) { $known[$it.Capability] = $true }
+    }
+    foreach ($tok in ($List -split '[,\s]+' | Where-Object { $_ })) {
+        if (-not $known.ContainsKey($tok)) {
+            Fail "Unknown capability in -Items: $tok"
+            Step 'Run devsetup.ps1 -Audit to see the capability names.'
+            return $false
+        }
+    }
+    return $true
 }
 
 function Get-HumanMB {
@@ -431,46 +547,62 @@ function Install-Winget {
         --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
     $code = $LASTEXITCODE
     # -1978335189 means "already installed", which is a success for us.
-    if ($code -eq 0 -or $code -eq -1978335189) { Success "$Name installed"; return $true }
+    if ($code -eq 0 -or $code -eq -1978335189) {
+        Update-SessionPath
+        Success "$Name installed"
+        return $true
+    }
     Fail "winget could not install $Name (exit $code)"
     return $false
 }
 
 function Install-NpmGlobal {
     param($Pkg, $Name)
+    if ($Script:DryRun) { Info "[dry-run] npm install -g $Pkg"; return $true }
+    Update-SessionPath
+    Enable-NodeEnv
     if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
         Warn 'npm is not on PATH, install Node.js first (Phase 3)'
         return $false
     }
-    if ($Script:DryRun) { Info "[dry-run] npm install -g $Pkg"; return $true }
     Info "Installing $Name..."
     & npm install -g $Pkg | Out-Null
-    if ($LASTEXITCODE -eq 0) { Success "$Name installed"; return $true }
+    if ($LASTEXITCODE -eq 0) {
+        Update-SessionPath
+        Success "$Name installed"
+        return $true
+    }
     Fail "npm could not install $Name"
     return $false
 }
 
 function Install-UvTool {
     param($Pkg, $Name)
+    if ($Script:DryRun) { Info "[dry-run] uv tool install $Pkg"; return $true }
+    Update-SessionPath
     if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
         Warn 'uv is not on PATH, install uv first (Phase 3)'
         return $false
     }
-    if ($Script:DryRun) { Info "[dry-run] uv tool install $Pkg"; return $true }
     Info "Installing $Name..."
     & uv tool install $Pkg | Out-Null
-    if ($LASTEXITCODE -eq 0) { Success "$Name installed"; return $true }
+    if ($LASTEXITCODE -eq 0) {
+        Update-SessionPath
+        Success "$Name installed"
+        return $true
+    }
     Fail "uv could not install $Name"
     return $false
 }
 
 function Install-UvPython {
     param($Ver)
+    if ($Script:DryRun) { Info "[dry-run] uv python install $Ver"; return $true }
+    Update-SessionPath
     if ((Get-Command uv -ErrorAction SilentlyContinue) -and ((& uv python list 2>$null) | Select-String -Pattern $Ver -Quiet)) {
         Info "Python $Ver already available"
         return $true
     }
-    if ($Script:DryRun) { Info "[dry-run] uv python install $Ver"; return $true }
     if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { Warn 'uv missing'; return $false }
     Info "Installing Python $Ver via uv (no compiling)..."
     & uv python install $Ver | Out-Null
@@ -481,26 +613,33 @@ function Install-UvPython {
 
 function Install-FnmNode {
     param($Ver)
+    if ($Script:DryRun) { Info "[dry-run] fnm install $Ver"; return $true }
+    Update-SessionPath
     if ((Get-Command fnm -ErrorAction SilentlyContinue) -and ((& fnm list 2>$null) | Select-String -Pattern "v$Ver" -Quiet)) {
         Info "Node.js $Ver already installed"
         return $true
     }
-    if ($Script:DryRun) { Info "[dry-run] fnm install $Ver"; return $true }
     if (-not (Get-Command fnm -ErrorAction SilentlyContinue)) { Warn 'fnm missing'; return $false }
     Info "Installing Node.js $Ver..."
     & fnm install $Ver | Out-Null
-    if ($LASTEXITCODE -eq 0) { & fnm default $Ver | Out-Null; Success "Node.js $Ver installed"; return $true }
+    if ($LASTEXITCODE -eq 0) {
+        & fnm default $Ver | Out-Null
+        Enable-NodeEnv
+        Success "Node.js $Ver installed"
+        return $true
+    }
     Fail "fnm could not install Node.js $Ver"
     return $false
 }
 
 function Install-OllamaModel {
     param($Model)
+    if ($Script:DryRun) { Info "[dry-run] ollama pull $Model"; return $true }
+    Update-SessionPath
     if ((Get-Command ollama -ErrorAction SilentlyContinue) -and ((& ollama list 2>$null) | Select-String -Pattern $Model -Quiet)) {
         Info "$Model already pulled"
         return $true
     }
-    if ($Script:DryRun) { Info "[dry-run] ollama pull $Model"; return $true }
     if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) { Warn 'ollama missing'; return $false }
     Info "Pulling $Model (this is the slow one)..."
     & ollama pull $Model
@@ -511,16 +650,33 @@ function Install-OllamaModel {
 
 # -- Actions -----------------------------------------------------------------
 function Invoke-GitIdentity {
-    $name = & git config --global user.name 2>$null
-    $email = & git config --global user.email 2>$null
+    $name = $null
+    $email = $null
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        $name = & git config --global user.name 2>$null
+        $email = & git config --global user.email 2>$null
+    }
     if ($name -and $email) { Info "Git identity already set ($name <$email>)"; return $true }
     if ($Script:DryRun) { Info '[dry-run] git config --global user.name / user.email'; return $true }
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        Warn 'Git is not on PATH; install it first (Phase 2).'
+        return $false
+    }
     Info 'Git needs a name and email on every commit.'
+    $n = $env:DEVSETUP_GIT_NAME
+    $e = $env:DEVSETUP_GIT_EMAIL
     if (-not $Script:AssumeYes) {
-        $n = Read-Host '    Your name'
-        if ($n) { & git config --global user.name $n }
-        $e = Read-Host '    Your email'
-        if ($e) { & git config --global user.email $e }
+        $answer = Read-Host '    Your name'
+        if ($answer) { $n = $answer }
+        $answer = Read-Host '    Your email'
+        if ($answer) { $e = $answer }
+    }
+    if ($n) { & git config --global user.name $n }
+    if ($e) { & git config --global user.email $e }
+    if (-not $n -or -not $e) {
+        Warn 'Git identity is incomplete; set DEVSETUP_GIT_NAME and DEVSETUP_GIT_EMAIL, or re-run without -Yes.'
+        $Script:NeedsInput += 'Git identity'
+        return $true
     }
     Success 'Git identity configured'
     return $true
@@ -530,6 +686,10 @@ function Invoke-SshKey {
     $key = Join-Path $env:USERPROFILE '.ssh\id_ed25519'
     if (Test-Path $key) { Info 'SSH key already exists'; return $true }
     if ($Script:DryRun) { Info '[dry-run] ssh-keygen -t ed25519'; return $true }
+    if (-not (Get-Command ssh-keygen -ErrorAction SilentlyContinue)) {
+        Warn 'ssh-keygen is not available; install Git for Windows or OpenSSH.'
+        return $false
+    }
     $email = & git config --global user.email 2>$null
     if (-not $email) { $email = 'user@localhost' }
     $dir = Join-Path $env:USERPROFILE '.ssh'
@@ -623,7 +783,7 @@ volumes:
   redis_data:
   chroma_data:
 '@
-    Set-Content -Path $file -Value $compose -Encoding UTF8
+    Write-TextFile $file @($compose)
     Success "Data stack written to $file"
     Step 'Start it with: cd ~/dev/data-stack; docker compose up -d'
     return $true
@@ -633,24 +793,39 @@ function Set-ManagedBlock {
     param($File, $Body)
     if ($Script:DryRun) { Info "[dry-run] update managed block in $File"; return $true }
     $lines = @()
+    $inside = $false
+    $balanced = $true
     if (Test-Path $File) {
         Copy-Item $File "$File.bak.$(Get-Date -Format 'yyyyMMdd-HHmmss')" -Force
-        $skip = $false
         foreach ($l in (Get-Content $File)) {
-            if ($l -match '^# >>> devsetup >>>') { $skip = $true; continue }
-            if ($l -match '^# <<< devsetup <<<') { $skip = $false; continue }
-            if (-not $skip) { $lines += $l }
+            if ($l -match '^# >>> devsetup >>>') {
+                if ($inside) { $balanced = $false }
+                $inside = $true
+                continue
+            }
+            if ($l -match '^# <<< devsetup <<<') {
+                if (-not $inside) { $balanced = $false }
+                $inside = $false
+                continue
+            }
+            if (-not $inside) { $lines += $l }
+        }
+        if ($inside) { $balanced = $false }
+        if (-not $balanced) {
+            Warn "Unbalanced devsetup markers in $File; leaving it untouched."
+            return $false
         }
     }
     $lines += ''
     $lines += '# >>> devsetup >>> managed by devsetup.ps1, edits below are overwritten'
     $lines += $Body
     $lines += '# <<< devsetup <<<'
-    Set-Content -Path $File -Value $lines -Encoding UTF8
+    Write-TextFile -Path $File -Lines $lines -Bom
     return $true
 }
 
 function Invoke-ShellProfile {
+    if ($Script:DryRun) { Info '[dry-run] update the PowerShell profile'; return $true }
     $body = @'
 # Node versions
 if (Get-Command fnm -ErrorAction SilentlyContinue) {
@@ -666,7 +841,7 @@ if (Get-Command zoxide -ErrorAction SilentlyContinue) {
 }
 # direnv
 if (Get-Command direnv -ErrorAction SilentlyContinue) {
-    Invoke-Expression (& { (direnv hook pwsh | Out-String) })
+    Invoke-Expression (& { (direnv hook powershell | Out-String) })
 }
 # Aliases
 Set-Alias -Name ll -Value ls -Force -ErrorAction SilentlyContinue
@@ -678,16 +853,23 @@ function c { param($n) if ($n) { Set-Location (Join-Path $env:USERPROFILE "dev\$
 function datastack { Push-Location (Join-Path $env:USERPROFILE 'dev\data-stack'); docker compose @args; Pop-Location }
 '@
     $profilePath = $PROFILE.CurrentUserAllHosts
-    $dir = Split-Path $profilePath -Parent
-    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-    if (-not (Test-Path $profilePath)) { New-Item -ItemType File -Path $profilePath -Force | Out-Null }
-    Set-ManagedBlock -File $profilePath -Body $body | Out-Null
-    if (-not $Script:DryRun) {
-        $mark = Join-Path $env:USERPROFILE '.devsetup\profile-applied'
-        New-Item -ItemType Directory -Path (Split-Path $mark) -Force | Out-Null
-        Set-Content -Path $mark -Value (Get-Date -Format o) -Encoding UTF8
+    if (-not $profilePath) {
+        $profilePath = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell\profile.ps1'
     }
-    Success 'PowerShell profile updated (backup kept alongside the original)'
+    if (-not (Test-Path $profilePath)) {
+        $dir = Split-Path $profilePath -Parent
+        if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        New-Item -ItemType File -Path $profilePath -Force | Out-Null
+    }
+    if (-not (Set-ManagedBlock -File $profilePath -Body $body)) {
+        Warn 'PowerShell profile was not changed because its devsetup markers are unbalanced.'
+        return $false
+    }
+    if ($Script:DryRun) { return $true }
+    $mark = Join-Path $env:USERPROFILE '.devsetup\profile-applied'
+    New-Item -ItemType Directory -Path (Split-Path $mark) -Force | Out-Null
+    Write-TextFile $mark @((Get-Date -Format o))
+    Success "PowerShell profile updated at $profilePath (backup kept alongside the original)"
     Step "Reload with: . `$PROFILE"
     return $true
 }
@@ -708,8 +890,8 @@ function Invoke-Snapshot {
 }
 
 function Invoke-MkcertCA {
-    if (-not (Get-Command mkcert -ErrorAction SilentlyContinue)) { Warn 'mkcert not installed'; return $false }
     if ($Script:DryRun) { Info '[dry-run] mkcert -install'; return $true }
+    if (-not (Get-Command mkcert -ErrorAction SilentlyContinue)) { Warn 'mkcert not installed'; return $false }
     & mkcert -install
     if ($LASTEXITCODE -eq 0) { Success 'Local CA trusted'; return $true }
     Warn 'Could not trust the local CA'
@@ -745,14 +927,20 @@ function Invoke-Action {
 
 function Install-Manual {
     param($Name, $Instruction)
+    if ($Script:DryRun) {
+        Info "[dry-run] $Name would be left for you to install manually"
+        Step $Instruction
+        return $true
+    }
     Warn "$Name has no unattended installer on Windows."
     Step $Instruction
     if ($Script:AssumeYes) {
-        Warn "$Name skipped, install it manually then re-run."
-        return $false
+        Warn "$Name skipped: install it manually, then re-run."
+        $Script:NeedsInput += $Name
+        return $true
     }
     $a = Read-Host '    Press Enter once installed, or type skip'
-    if ($a -eq 'skip') { Info "$Name skipped by you"; return $false }
+    if ($a -eq 'skip') { Info "$Name skipped by you"; return $true }
     Success "$Name marked as installed by you"
     return $true
 }
@@ -764,6 +952,7 @@ function Install-Capability {
     $pkg = $r[1]
     switch ($type) {
         'na'            { Info "$name is not available on Windows, skipped"; return $true }
+        'builtin'       { Info "$name ships with Windows ($pkg), nothing to install"; return $true }
         'winget'        { return (Install-Winget $pkg $name) }
         'npm-g'         { return (Install-NpmGlobal $pkg $name) }
         'uv-tool'       { return (Install-UvTool $pkg $name) }
@@ -840,7 +1029,10 @@ function Update-Capability {
         'winget' {
             & winget upgrade --id $item.Pkg --exact --source winget --silent `
                 --accept-package-agreements --accept-source-agreements | Out-Null
-            if ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq -1978335189) { Success "$($item.Name) updated"; return $true }
+            if ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq -1978335189 -or $LASTEXITCODE -eq -1978335135) {
+                Success "$($item.Name) updated"
+                return $true
+            }
             Fail "could not update $($item.Name)"; return $false
         }
         'npm-g' {
@@ -877,7 +1069,7 @@ function Invoke-UpdateMode {
     $items = Build-UpdateList
     if ($items.Count -eq 0) {
         Warn 'Nothing on this machine can be updated by this script yet.'
-        return
+        return 0
     }
 
     while ($true) {
@@ -888,7 +1080,7 @@ function Invoke-UpdateMode {
         elseif ($a -eq 'all' -or $a -eq 'a') { foreach ($it in $items) { $it.Selected = $true } }
         elseif ($a -eq 'none' -or $a -eq 'n') { foreach ($it in $items) { $it.Selected = $false } }
         elseif ($a -eq '?') { Write-Host '  Type numbers to select, -3 to remove, all, none, enter to continue.' }
-        elseif ($a -eq 'q') { Info 'Nothing was updated.'; return }
+        elseif ($a -eq 'q') { Info 'Nothing was updated.'; return 0 }
         else {
             foreach ($tok in ($answer -split '[,\s]+' | Where-Object { $_ })) {
                 $want = $true
@@ -902,11 +1094,11 @@ function Invoke-UpdateMode {
     }
 
     $chosen = @($items | Where-Object { $_.Selected })
-    if ($chosen.Count -eq 0) { Info 'Nothing selected, so nothing was updated.'; return }
+    if ($chosen.Count -eq 0) { Info 'Nothing selected, so nothing was updated.'; return 0 }
 
     if (-not $Script:AssumeYes) {
         $go = Read-Host ("  Update {0} tool(s)? [Y/n]" -f $chosen.Count)
-        if ($go -and $go -notmatch '^[Yy]') { Info 'Cancelled.'; return }
+        if ($go -and $go -notmatch '^[Yy]') { Info 'Cancelled.'; return 0 }
     }
 
     $failed = 0
@@ -923,6 +1115,7 @@ function Invoke-UpdateMode {
     if ($failed -eq 0) { Success "All $($chosen.Count) selected tool(s) updated." }
     else { Warn "$failed of $($chosen.Count) could not be updated." }
     Write-Host ''
+    return $failed
 }
 
 # -- Phase screen ------------------------------------------------------------
@@ -1002,7 +1195,9 @@ function Select-Numbers {
 function Set-All {
     param($want)
     for ($i = 0; $i -lt $Script:Cat.Count; $i++) {
-        if ($Script:Inst[$i] -eq 0) { $Script:Sel[$i] = $want }
+        if ($Script:Inst[$i] -ne 0) { continue }
+        if ($Script:ItemFilterGiven -and -not ($Script:ItemFilter -contains $Script:Cat[$i].Capability)) { continue }
+        $Script:Sel[$i] = $want
     }
 }
 
@@ -1045,7 +1240,10 @@ function Invoke-Phase {
         }
         else {
             $Script:Inst += 0
-            if ($Script:Overrides.ContainsKey($it.Capability)) { $Script:Sel += $Script:Overrides[$it.Capability] }
+            if ($Script:ItemFilterGiven) {
+                if ($Script:ItemFilter -contains $it.Capability) { $Script:Sel += 1 } else { $Script:Sel += 0 }
+            }
+            elseif ($Script:Overrides.ContainsKey($it.Capability)) { $Script:Sel += $Script:Overrides[$it.Capability] }
             elseif (Test-Skipped $p $it.Capability) { $Script:Sel += 0 }
             elseif (Test-TierIncluded $it.Tier) { $Script:Sel += 1 }
             else { $Script:Sel += 0 }
@@ -1086,10 +1284,39 @@ function Invoke-Phase {
         }
         if ($count -gt 0) { break }
 
+        if ($Script:ItemFilterGiven) {
+            $inPhase = $false
+            for ($i = 0; $i -lt $Script:Cat.Count; $i++) {
+                if ($Script:ItemFilter -contains $Script:Cat[$i].Capability) { $inPhase = $true; break }
+            }
+            if (-not $inPhase) {
+                Info 'No -Items entry belongs to this phase.'
+                Set-SkipList $p
+                Set-PhaseStatus $p 'DONE'
+                return
+            }
+        }
+
         # Distinguish "already complete for this preset" from "you cleared it".
         $installable = $false
+        $inPhase = $false
         for ($i = 0; $i -lt $Script:Cat.Count; $i++) {
-            if ($Script:Inst[$i] -eq 0 -and (Test-TierIncluded $Script:Cat[$i].Tier)) { $installable = $true; break }
+            $cap = $Script:Cat[$i].Capability
+            if ($Script:ItemFilterGiven) {
+                if ($Script:ItemFilter -contains $cap) {
+                    $inPhase = $true
+                    if ($Script:Inst[$i] -eq 0) { $installable = $true; break }
+                }
+            }
+            elseif ($Script:Inst[$i] -eq 0 -and (Test-TierIncluded $Script:Cat[$i].Tier)) {
+                $installable = $true; break
+            }
+        }
+        if ($Script:ItemFilterGiven -and (-not $inPhase)) {
+            Info 'No -Items entry belongs to this phase.'
+            Set-SkipList $p
+            Set-PhaseStatus $p 'DONE'
+            return
         }
         if (-not $installable) {
             Success 'Everything in this phase is already installed.'
@@ -1135,6 +1362,20 @@ function Invoke-Phase {
             if (-not (Install-Capability $it.Capability $it.Name)) {
                 $failed = $true
                 $Script:Failures += $it.Capability
+            }
+            elseif (-not $Script:DryRun) {
+                $r = Resolve-Capability $it.Capability
+                if ($it.Capability -eq 'git.identity' -and ($Script:NeedsInput -contains 'Git identity')) {
+                    continue
+                }
+                if ($r[0] -ne 'na' -and $r[0] -ne 'manual' -and $it.Check -ne 'never' -and $it.Check -ne 'na') {
+                    Update-SessionPath
+                    if (-not (Test-Check $it.Check $r[0] $r[1])) {
+                        Warn "$($it.Name) reported success, but the check still fails"
+                        $failed = $true
+                        $Script:Failures += "$($it.Capability) (installed but not detected)"
+                    }
+                }
             }
         }
     }
@@ -1216,8 +1457,14 @@ function Invoke-Preflight {
     try { $free = [math]::Round((Get-PSDrive ((Get-Location).Drive.Name)).Free / 1GB, 1) } catch { $free = -1 }
     Info "System:   Windows $([System.Environment]::OSVersion.Version) on $env:PROCESSOR_ARCHITECTURE"
     Info "Free disk: $free GB"
-    Info "Log:      $Script:LogFile"
-    Info "Progress: $Script:StateFile"
+    if ($Script:DryRun -or $Script:ReadOnly) {
+        Info 'Log:      (dry run - no log written)'
+        Info 'Progress: (dry run - progress not saved)'
+    }
+    else {
+        Info "Log:      $Script:LogFile"
+        Info "Progress: $Script:StateFile"
+    }
 
     if ($free -lt 15) {
         Warn 'Less than 15 GB free. A Standard install needs about 7 GB plus room to work.'
@@ -1238,7 +1485,11 @@ function Invoke-Preflight {
 
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
         Info 'Git is required before anything else can be installed.'
-        Install-Winget 'Git.Git' 'Git' | Out-Null
+        if (-not (Install-Winget 'Git.Git' 'Git')) {
+            Fail 'Git could not be installed.'
+            exit 3
+        }
+        Update-SessionPath
     }
     Success 'Phase 0 complete, this machine can install things now.'
     Set-PhaseStatus 0 'DONE'
@@ -1253,9 +1504,11 @@ function Show-Status {
     for ($p = 0; $p -le 10; $p++) {
         $st = Get-PhaseStatus $p
         $colour = 'DarkGray'
-        if ($st -eq 'DONE') { $colour = 'Green' }
-        if ($st -eq 'FAILED') { $colour = 'Red' }
-        Write-Host ('  {0,-8} {1,-3} {2,-34} {3}' -f $st, $p, (Get-PhaseTitle $p), $st) -ForegroundColor $colour
+        $label = '--  '
+        if ($st -eq 'DONE')    { $colour = 'Green';   $label = 'ok  ' }
+        if ($st -eq 'FAILED')  { $colour = 'Red';     $label = 'fail' }
+        if ($st -eq 'SKIPPED') { $colour = 'DarkGray';$label = 'skip' }
+        Write-Host ('  {0}  {1,-2}  {2,-34} {3}' -f $label, $p, (Get-PhaseTitle $p), $st) -ForegroundColor $colour
     }
     Write-Host ''
 }
@@ -1271,6 +1524,7 @@ function Invoke-Audit {
         Write-Host ''
         Write-Host "  $p. $(Get-PhaseTitle $p)" -ForegroundColor White
         foreach ($it in $Script:Cat) {
+            if ($Script:ItemFilterGiven -and -not ($Script:ItemFilter -contains $it.Capability)) { continue }
             $r = Resolve-Capability $it.Capability
             if ($r[0] -eq 'na' -or $it.Check -eq 'na') {
                 $na++
@@ -1308,6 +1562,7 @@ function Invoke-Health {
         Get-Catalog $p | Out-Null
         $ok = 0; $total = 0
         foreach ($it in $Script:Cat) {
+            if ($Script:ItemFilterGiven -and -not ($Script:ItemFilter -contains $it.Capability)) { continue }
             $r = Resolve-Capability $it.Capability
             if ($r[0] -eq 'na' -or $it.Check -eq 'na' -or $it.Check -eq 'never') { continue }
             if (Test-Skipped $p $it.Capability) { continue }
@@ -1349,24 +1604,43 @@ function Invoke-Verify {
 function Invoke-Export {
     param($Path)
     if (-not $Path) { $Path = $Script:ProfileFile }
-    $lines = @('# devsetup profile v1', "# os`tWindows", "# preset`t$($Script:PresetName)", 'capability`tselected')
+    if ($Script:DryRun) {
+        Info "[dry-run] would write a profile to $Path"
+        Step 'Nothing was written.'
+        return $true
+    }
+    $lines = @(
+        '# devsetup profile v1',
+        "# os`tWindows",
+        "# preset`t$($Script:PresetName)",
+        "# created`t$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')",
+        "# ver`t$($Script:Version)",
+        'capability`tselected'
+    )
     for ($p = 1; $p -le 10; $p++) {
         Get-Catalog $p | Out-Null
         foreach ($it in $Script:Cat) {
-            $v = if (Test-Skipped $p $it.Capability) { '0' } else { '1' }
+            $r = Resolve-Capability $it.Capability
+            $v = '0'
+            if ($r[0] -eq 'na' -or $it.Check -eq 'na') { $v = '0' }
+            elseif (Test-Check $it.Check $r[0] $r[1]) { $v = '1' }
+            elseif (Test-Skipped $p $it.Capability) { $v = '0' }
+            elseif (Test-TierIncluded $it.Tier) { $v = '1' }
             $lines += "$($it.Capability)`t$v"
         }
     }
-    Set-Content -Path $Path -Value $lines -Encoding UTF8
+    Write-TextFile $Path $lines
     Success "Profile written to $Path"
     Step 'Apply it on another machine with: devsetup.ps1 -Import <file>'
+    return $true
 }
 
 function Invoke-ImportProfile {
     param($Path)
-    if (-not (Test-Path $Path)) { Fail "No such profile: $Path"; return }
+    if (-not (Test-Path $Path)) { Fail "No such profile: $Path"; return $false }
     $count = 0
     foreach ($line in (Get-Content $Path)) {
+        $line = $line.TrimStart([char]0xFEFF)
         if ($line -match '^capability') { continue }
         if ($line -match '^#') { continue }
         if ($line -match '^([^\t]+)\t([01])$') {
@@ -1376,6 +1650,7 @@ function Invoke-ImportProfile {
     }
     Success "Loaded $count choices from $Path"
     Step 'Those choices now override the preset for this run.'
+    return $true
 }
 
 # -- Project check -----------------------------------------------------------
@@ -1388,11 +1663,24 @@ function Invoke-ProjectCheck {
     Rule
 
     $need = @()
-    if (Test-Path (Join-Path $Dir '.nvmrc')) { Step 'Node pinned in .nvmrc'; $need += 'lang.node22' }
-    if (Test-Path (Join-Path $Dir 'package.json')) { Step 'Node project detected'; $need += 'lang.node22' }
-    if (Test-Path (Join-Path $Dir 'pyproject.toml')) { Step 'Python project detected'; $need += @('lang.uv','lang.python312') }
+    $nvmrc = Join-Path $Dir '.nvmrc'
+    if (Test-Path $nvmrc) {
+        $pinned = (Get-Content $nvmrc -ErrorAction SilentlyContinue | Select-Object -First 1).Trim()
+        Step "Node pinned to $pinned by .nvmrc"
+        $need += 'lang.node22'
+    }
+    $pkgFile = Join-Path $Dir 'package.json'
+    if (Test-Path $pkgFile) {
+        Step 'Node project detected (package.json)'
+        $need += 'lang.node22'
+        $pkgText = Get-Content $pkgFile -Raw -ErrorAction SilentlyContinue
+        if ($pkgText -match '"pnpm"') { $need += 'js.pnpm' }
+        if ($pkgText -match '"typescript"') { $need += 'js.typescript' }
+    }
+    if (Test-Path (Join-Path $Dir 'pyproject.toml')) { Step 'Python project detected (pyproject.toml)'; $need += @('lang.uv','lang.python312') }
+    if (Test-Path (Join-Path $Dir '.python-version')) { Step 'Python version pinned'; $need += 'lang.python312' }
     if (Test-Path (Join-Path $Dir 'Dockerfile')) { Step 'Dockerfile found'; $need += 'ops.docker' }
-    if (Test-Path (Join-Path $Dir 'docker-compose.yml')) { Step 'Docker Compose file found'; $need += 'ops.docker' }
+    if ((Test-Path (Join-Path $Dir 'docker-compose.yml')) -or (Test-Path (Join-Path $Dir 'compose.yaml'))) { Step 'Docker Compose file found'; $need += 'ops.docker' }
     if (Test-Path (Join-Path $Dir '.git')) { Step 'Git repository'; $need += @('git.core','git.gh') }
 
     Write-Host ''
@@ -1428,8 +1716,17 @@ function Invoke-ProjectCheck {
 function Show-Summary {
     Write-Host ''
     Rule
-    Write-Host '  Done' -ForegroundColor Cyan
+    if ($Script:DryRun) { Write-Host '  Dry run complete' -ForegroundColor Cyan }
+    else { Write-Host '  Done' -ForegroundColor Cyan }
     Rule
+
+    if ($Script:DryRun) {
+        Write-Host '  Nothing was installed, changed or saved.' -ForegroundColor DarkGray
+        Write-Host '  Run again without -DryRun to install the plan above.' -ForegroundColor DarkGray
+        Write-Host ''
+        return
+    }
+
     Show-Status
     Invoke-Health
 
@@ -1438,13 +1735,18 @@ function Show-Summary {
         foreach ($f in $Script:Failures) { Write-Host "     - $f" }
         Write-Host ''
     }
+    if ($Script:NeedsInput.Count -gt 0) {
+        Write-Host '  These need a manual step and were left unchanged:' -ForegroundColor Yellow
+        foreach ($n in $Script:NeedsInput) { Write-Host "     - $n" }
+        Write-Host ''
+    }
 
     Write-Host '  Next steps' -ForegroundColor White
     Write-Host "     1. Reload your shell:      . `$PROFILE"
     Write-Host '     2. Sign in to GitHub:      gh auth login'
     Write-Host '     3. Add your SSH key:       type %USERPROFILE%\.ssh\id_ed25519.pub'
     Write-Host '        paste it at https://github.com/settings/keys'
-    Write-Host '     4. Start local databases:  cd ~/dev/data-stack; docker compose up -d'
+    Write-Host '     4. Start local databases:  cd $HOME\dev\data-stack; docker compose up -d'
     Write-Host '     5. Check this machine:     devsetup.ps1 -Audit'
     Write-Host ''
     Write-Host "  Log:   $Script:LogFile"
@@ -1457,6 +1759,10 @@ function Invoke-Setup {
     param([bool]$AskPreset)
 
     if ($AskPreset) { Select-Preset } else { Set-PresetLevel $Script:PresetName }
+    Update-SessionPath
+    # A phase marked done at starter is not done at full. Re-check before the
+    # loop so raising the preset really installs the newly in-scope tools.
+    Invoke-Verify
 
     if ((Get-PhaseStatus 0) -ne 'DONE') { Invoke-Preflight }
     else { Info 'Phase 0 already done.' }
@@ -1471,6 +1777,7 @@ function Invoke-Setup {
 }
 
 function Invoke-Reset {
+    if ($Script:DryRun) { Info "[dry-run] would clear $Script:StateFile"; return }
     if (-not $Script:AssumeYes) {
         $a = Read-Host '  Forget all saved progress? Installed tools stay installed. [y/N]'
         if ($a -notmatch '^[Yy]') { Info 'Cancelled.'; return }
@@ -1483,7 +1790,7 @@ function Invoke-Reset {
 function Show-Menu {
     Write-Host ''
     Rule
-    Write-Host '  Developer machine setup   v1.0.0' -ForegroundColor Cyan
+    Write-Host "  Developer machine setup   v$($Script:Version)" -ForegroundColor Cyan
     Write-Host '  Windows - PowerShell' -ForegroundColor DarkGray
     Rule
     Write-Host ''
@@ -1500,18 +1807,18 @@ function Show-Menu {
     Write-Host ''
     $c = Read-Host '  Choose [1-8, enter = 1]'
     switch ("$c") {
-        '1' { Invoke-Setup $true }
+        '1' { Invoke-Setup (-not $Script:PresetGiven) }
         '2' { Invoke-Audit }
-        '3' { Invoke-UpdateMode }
+        '3' { Invoke-UpdateMode | Out-Null }
         '4' { Invoke-Setup $false }
-        '5' { $d = Read-Host '  Directory [.]'; Invoke-ProjectCheck $(if ($d) { $d } else { '.' }) }
-        '6' { Invoke-Export $Script:ProfileFile }
+        '5' { $d = Read-Host '  Directory [.]'; Invoke-ProjectCheck $(if ($d) { $d } else { '.' }) | Out-Null }
+        '6' { Invoke-Export $Script:ProfileFile | Out-Null }
         '7' {
             $f = Read-Host '  Profile file'
-            if ($f) { Invoke-ImportProfile $f; Invoke-Setup $false }
+            if ($f -and (Invoke-ImportProfile $f)) { Invoke-Setup $false }
         }
         '8' { Show-Advanced }
-        default { Invoke-Setup $true }
+        default { Invoke-Setup (-not $Script:PresetGiven) }
     }
 }
 
@@ -1526,7 +1833,7 @@ function Show-Advanced {
     Write-Host ''
     $c = Read-Host '  Choose'
     switch ("$c") {
-        '1' { $Script:DryRun = $true; Invoke-Setup $true }
+        '1' { $Script:DryRun = $true; Invoke-Setup (-not $Script:PresetGiven) }
         '2' {
             $n = Read-Host '  Phase number (1-10)'
             if ($n -match '^\d+$' -and [int]$n -ge 1 -and [int]$n -le 10) {
@@ -1537,7 +1844,7 @@ function Show-Advanced {
         }
         '3' { Show-Status }
         '4' { Invoke-Verify; Show-Status }
-        '5' { Invoke-Export $Script:ProfileFile }
+        '5' { Invoke-Export $Script:ProfileFile | Out-Null }
         '6' { Invoke-Reset }
         default { Info 'Nothing chosen.' }
     }
@@ -1550,11 +1857,12 @@ devsetup.ps1 $($Script:Version) - set up a Windows developer machine
 USAGE
   devsetup.ps1                       guided setup (recommended)
   devsetup.ps1 -Preset starter       starter | standard | full | ai | custom
-  devsetup.ps1 -Phase 3              run just one phase
+  devsetup.ps1 -Phase 3              run just one phase (0-10)
+  devsetup.ps1 -Items a,b            only these capability keys
   devsetup.ps1 -Audit                what is installed, what is missing
   devsetup.ps1 -Update               update installed tools, pick which ones
-  devsetup.ps1 -Project [dir]        what does this repo need
-  devsetup.ps1 -Export [file]        save your choices for another machine
+  devsetup.ps1 -Project <dir>        what does this repo need
+  devsetup.ps1 -Export <file>        save your choices for another machine
   devsetup.ps1 -Import <file>        apply saved choices
   devsetup.ps1 -DryRun               show the plan, change nothing
   devsetup.ps1 -Status               phase progress
@@ -1582,37 +1890,79 @@ Profile: $($Script:ProfileFile)
 # Sourced by the test harness? Then only the functions are wanted.
 if ($env:DEVSETUP_SOURCE_ONLY -eq '1') { return }
 
+# Read-only modes must not create a state directory, a state file or a log.
+$Script:ReadOnly = [bool]($Help -or $Audit -or $Status -or $DryRun -or
+    $PSBoundParameters.ContainsKey('Project') -or $PSBoundParameters.ContainsKey('Export'))
+
 Initialize-State
+# The registry may know about tools installed after this shell started.
+Update-SessionPath
 
 # Restore the preset from the last run.
 if (-not $Preset -and $Script:State['PRESET']) {
     $Script:PresetName = $Script:State['PRESET']
 }
 Set-PresetLevel $Script:PresetName
+if ($Preset -and -not $Script:DryRun -and -not $Script:ReadOnly) {
+    $Script:State['PRESET'] = $Script:PresetName
+    Save-State
+}
 
 if ($Help)    { Show-Help; exit 0 }
+
+if ($Items) {
+    if (-not (Test-ItemFilter $Items)) { exit 1 }
+    $Script:ItemFilter = @($Items -split '[,\s]+' | Where-Object { $_ })
+    $Script:ItemFilterGiven = $true
+}
 if ($Audit)   { Invoke-Audit; exit 0 }
-if ($Update)  { Invoke-UpdateMode; exit 0 }
+if ($Update)  {
+    $updateFailed = Invoke-UpdateMode
+    if ($updateFailed -gt 0) { exit 1 }
+    exit 0
+}
 if ($Status)  { $Script:NoWrite = $true; Invoke-Verify; Show-Status; exit 0 }
 if ($Verify)  { Invoke-Verify; Show-Status; exit 0 }
 if ($Reset)   { Invoke-Reset; exit 0 }
-if ($Project) { $m = Invoke-ProjectCheck $Project; if ($m -gt 0) { exit 4 } else { exit 0 } }
-if ($Export)  { Invoke-Export $Export; exit 0 }
-if ($Phase -gt 0) {
+if ($PSBoundParameters.ContainsKey('Project')) {
+    $m = Invoke-ProjectCheck $(if ($Project) { $Project } else { '.' })
+    if ($m -gt 0) { exit 4 } else { exit 0 }
+}
+if ($PSBoundParameters.ContainsKey('Export')) {
+    Invoke-Export $(if ($Export) { $Export } else { $Script:ProfileFile }) | Out-Null
+    exit 0
+}
+if ($PSBoundParameters.ContainsKey('Phase')) {
+    if ($Phase -lt 0 -or $Phase -gt 10) {
+        Fail 'Phase must be a number from 0 to 10.'
+        exit 1
+    }
+    if ($Phase -eq 0) {
+        if ($Script:DryRun -or (Get-PhaseStatus 0) -ne 'DONE') { Invoke-Preflight }
+        Show-Status
+        exit 0
+    }
     if ((Get-PhaseStatus 0) -ne 'DONE' -and -not $Script:DryRun) { Invoke-Preflight }
     Invoke-Phase $Phase
     Show-Status
+    if ($Script:Failures.Count -gt 0) { exit 1 }
     exit 0
 }
 if ($Import) {
-    Invoke-ImportProfile $Import
+    if (-not (Invoke-ImportProfile $Import)) { exit 1 }
     Invoke-Setup $false
     exit 0
 }
 
 Write-Host ''
-Write-Host "  Log:   $($Script:LogFile)"
-Write-Host "  State: $($Script:StateFile)"
+if ($Script:DryRun) {
+    Write-Host '  Log:   (dry run - no log written)'
+    Write-Host '  State: (dry run - progress not saved)'
+}
+else {
+    Write-Host "  Log:   $($Script:LogFile)"
+    Write-Host "  State: $($Script:StateFile)"
+}
 if ($Script:DryRun) { Write-Host '  DRY RUN - nothing will be installed or changed.' -ForegroundColor Yellow }
 
 if ($Script:AssumeYes -or $env:DEVSETUP_NO_MENU) {

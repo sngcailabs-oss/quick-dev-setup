@@ -278,13 +278,32 @@ else
     check "Linux uses the AWS CLI v2 snap" "grep -q 'snap install aws-cli --classic' '$sandbox/out.txt'"
 
     if command -v sudo >/dev/null 2>&1 && ! sudo -n true 2>/dev/null; then
+        # setsid removes the controlling terminal so sudo cannot open /dev/tty
+        # and block on the prompt.
+        run_isolated() {
+            if command -v setsid >/dev/null 2>&1; then
+                with_timeout 120 setsid "$@" </dev/null
+            else
+                with_timeout 120 "$@" </dev/null
+            fi
+        }
+
+        # A clean state means Phase 0 runs first and stops at missing sudo.
+        printf 'PRESET=starter\n' > "$STATEF"
+        run_isolated "$script" --phase 1 --yes --preset starter >"$sandbox/out.txt" 2>&1
+        rc=$?
+        check "missing sudo exits 3 (rc=$rc)" "[ $rc -eq 3 ]"
+        check "missing sudo starts no phase" "! grep -q '^PHASE_1=' '$STATEF'"
+
+        # With Phase 0 already done, the install itself fails and the phase is
+        # recorded as FAILED rather than silently succeeding.
         reset_state
-        with_timeout 120 "$script" --phase 1 --yes --preset starter </dev/null >"$sandbox/out.txt" 2>&1
+        run_isolated "$script" --phase 1 --yes --preset starter >"$sandbox/out.txt" 2>&1
         rc=$?
         check "failing install exits 1 (rc=$rc)" "[ $rc -eq 1 ]"
         check "failed phase recorded as FAILED" "grep -q '^PHASE_1=FAILED' '$STATEF'"
     else
-        skp "failing-install exit code (sudo is passwordless, the install would succeed)"
+        skp "sudo prerequisite and failed-install checks (sudo is passwordless or absent)"
     fi
 fi
 

@@ -11,6 +11,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 
+# shellcheck disable=SC2034  # read by lib/common.sh
 DEVSETUP_SOURCE_ONLY=1
 # shellcheck source=../lib/common.sh
 . "$root/lib/common.sh"
@@ -34,8 +35,8 @@ esc() {
 
 # Turn "type|package|extra" into a short, readable cell.
 pretty_res() {
-    local line="$1" type pkg extra
-    IFS='|' read -r type pkg extra <<< "$line"
+    local line="$1" type pkg _
+    IFS='|' read -r type pkg _ <<< "$line"
     case "$type" in
         na|"")          printf '—' ;;
         brew)           printf '`brew %s`' "$pkg" ;;
@@ -63,11 +64,13 @@ pretty_win() {
     if [[ -n "$row" ]]; then
         IFS=$'\t' read -r _ type pkg <<< "$row"
         case "$type" in
-            winget) printf '`winget %s`' "$pkg" ;;
-            script) printf '`script`' ;;
-            action) printf 'action' ;;
-            na)     printf '—' ;;
-            *)      printf '`%s`' "$type" ;;
+            winget)  printf '`winget %s`' "$pkg" ;;
+            builtin) printf 'built-in' ;;
+            script)  printf '`script`' ;;
+            manual)  printf 'manual' ;;
+            action)  printf 'action' ;;
+            na)      printf '—' ;;
+            *)       printf '`%s`' "$type" ;;
         esac
         return
     fi
@@ -111,14 +114,17 @@ Homebrew on macOS, an official snap on Linux and winget on Windows.
 | \`brew <pkg>\` / \`brew --cask <pkg>\` | Homebrew formula or cask (macOS) |
 | \`apt <pkg>\` / \`snap <pkg>\` | Debian/Ubuntu package or snap (Linux/WSL) |
 | \`winget <id>\` | Windows Package Manager |
+| built-in | already shipped with Windows (\`tree.com\`) |
 | \`script\` / \`git clone\` / \`chrome .deb\` | vendor installer, cloned repo, or direct download |
 | \`action\` / \`manual\` | a step inside devsetup / instructions for you |
+| \`any:cmd:x\|app:C:\...\` | Windows check accepts a PATH command or a GUI install path |
 | \`—\` | not available on that OS; the UI greys it out |
 
 Tier: \`req\` always, \`1\` starter, \`2\` standard, \`3\` full, \`4\` ai.
 
-The **Check** column is the bash check expression. Windows checks live beside
-each \`Add-Item\` in \`devsetup.ps1\`, because paths and command names differ.
+The **Check (bash)** and **Check (Windows)** columns are the actual probe
+expressions used by each implementation. They differ because paths and command
+names differ, and are generated from \`lib/common.sh\` and \`devsetup.ps1\`.
 
 $total capabilities in total.
 
@@ -127,16 +133,18 @@ HEADER
 for p in $(seq 1 10); do
     load_catalog "$p"
     printf '## Phase %s — %s\n\n' "$p" "$(phase_title "$p")"
-    printf '| Capability | Name | Tier | macOS | Linux | Windows | Check |\n'
-    printf '|---|---|---|---|---|---|---|\n'
+    printf '| Capability | Name | Tier | macOS | Linux | Windows | Check (bash) | Check (Windows) |\n'
+    printf '|---|---|---|---|---|---|---|---|\n'
     for i in "${!CAT[@]}"; do
-        IFS='|' read -r cap name mb desc tier check <<< "${CAT[$i]}"
+        IFS='|' read -r cap name _ _ tier check <<< "${CAT[$i]}"
         mac=$(pretty_res "$(resolve_macos "$cap")")
         lin=$(pretty_res "$(resolve_linux "$cap")")
         win=$(pretty_win "$cap")
-        printf '| `%s` | %s | %s | %s | %s | %s | `%s` |\n' \
+        wcheck=$(awk -F'\t' -v c="$cap" '$1 == c { print $3 }' "$win_items")
+        [[ -z "$wcheck" ]] && wcheck='—'
+        printf '| `%s` | %s | %s | %s | %s | %s | `%s` | `%s` |\n' \
             "$cap" "$(esc "$name")" "$(tier_label "$tier")" \
-            "$mac" "$lin" "$win" "$(esc "$check")"
+            "$mac" "$lin" "$win" "$(esc "$check")" "$(esc "$wcheck")"
     done
     printf '\n'
 done
@@ -153,7 +161,7 @@ for os_name in macOS Linux Windows; do
     for p in $(seq 1 10); do
         load_catalog "$p"
         for i in "${!CAT[@]}"; do
-            IFS='|' read -r cap name mb desc tier check <<< "${CAT[$i]}"
+            IFS='|' read -r cap name _ _ tier check <<< "${CAT[$i]}"
             mac_raw=$(resolve_macos "$cap"); mac_type="${mac_raw%%|*}"
             lin_raw=$(resolve_linux "$cap"); lin_type="${lin_raw%%|*}"
             win_type=$(awk -F'\t' -v c="$cap" '$1 == c { print $2 }' "$win_map")

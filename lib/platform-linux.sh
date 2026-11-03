@@ -13,6 +13,8 @@
 #  and are identical on every platform. Do not fork them here.
 # =============================================================================
 
+# PLATFORM_LABEL and ARCH are read by lib/common.sh in the same process.
+# shellcheck disable=SC2034
 platform_detect() {
     if [[ -n "${DEVSETUP_OS_OVERRIDE:-}" ]] && [[ "${DRY_RUN:-0}" == "1" ]]; then
         case "$DEVSETUP_OS_OVERRIDE" in
@@ -29,12 +31,15 @@ platform_detect() {
         fi
         if grep -qi microsoft /proc/version 2>/dev/null; then
             OS="wsl"
+            # shellcheck disable=SC2034  # consumed by lib/common.sh
             PLATFORM_LABEL="Linux (WSL)"
         else
             OS="linux"
+            # shellcheck disable=SC2034  # consumed by lib/common.sh
             PLATFORM_LABEL="Linux"
         fi
     fi
+    # shellcheck disable=SC2034  # consumed by lib/common.sh
     ARCH="$(uname -m)"
 }
 
@@ -152,8 +157,17 @@ platform_preflight() {
     success "apt-get present."
 
     if has_cmd sudo && [[ "$(id -u)" != "0" ]]; then
-        info "Some installs need administrator rights. You will be asked once."
-        sudo -v || { error "sudo is required"; exit 3; }
+        if ! sudo -n true 2>/dev/null; then
+            # Prompt only when there is a terminal to prompt on. The test
+            # harness redirects stdin, and sudo otherwise blocks on /dev/tty.
+            if [[ ! -t 0 ]]; then
+                error "sudo needs a password, but no terminal is attached."
+                error "Run this from a terminal, or configure passwordless sudo."
+                exit 3
+            fi
+            info "Some installs need administrator rights. You will be asked once."
+            sudo -v || { error "sudo is required"; exit 3; }
+        fi
         # Keep the sudo timestamp fresh for the whole run.
         while true; do sudo -n true; sleep 50; kill -0 "$$" 2>/dev/null || exit; done 2>/dev/null &
     fi

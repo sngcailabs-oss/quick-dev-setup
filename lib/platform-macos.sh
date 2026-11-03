@@ -13,6 +13,8 @@
 #  and are identical on every platform. Do not fork them here.
 # =============================================================================
 
+# PLATFORM_LABEL and ARCH are read by lib/common.sh in the same process.
+# shellcheck disable=SC2034
 platform_detect() {
     if [[ -n "${DEVSETUP_OS_OVERRIDE:-}" ]] && [[ "${DRY_RUN:-0}" == "1" ]]; then
         case "$DEVSETUP_OS_OVERRIDE" in
@@ -28,6 +30,7 @@ platform_detect() {
             exit 1
         fi
         OS="macos"
+        # shellcheck disable=SC2034  # consumed by lib/common.sh
         PLATFORM_LABEL="macOS"
     fi
     ARCH="$(uname -m)"
