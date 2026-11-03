@@ -19,9 +19,9 @@ help:
 
 ifeq ($(OS),Windows_NT)
 test:
-	pwsh -NoProfile -File tools/selftest.ps1
+	powershell -NoProfile -ExecutionPolicy Bypass -File tools/selftest.ps1
 lint:
-	pwsh -NoProfile -Command "$$e=$$null; [void][System.Management.Automation.Language.Parser]::ParseFile('devsetup.ps1',[ref]$$null,[ref]$$e); if ($$e.Count) { $$e; exit 1 } else { 'parse ok' }"
+	powershell -NoProfile -ExecutionPolicy Bypass -Command "$$e=$$null; [void][System.Management.Automation.Language.Parser]::ParseFile('devsetup.ps1',[ref]$$null,[ref]$$e); if ($$e.Count) { $$e; exit 1 } else { 'parse ok' }"
 else
 test: lint parity
 	./tools/selftest.sh
