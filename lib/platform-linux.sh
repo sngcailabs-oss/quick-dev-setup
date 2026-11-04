@@ -362,7 +362,7 @@ platform_post_install() {
 
 # ── Revert plan ─────────────────────────────────────────────────────────────
 platform_revert_command() {
-    local cap="$1" type="$2" pkg="$3" ver
+    local cap="$1" type="$2" pkg="$3" ver extra
     case "$type" in
         apt)               printf 'sudo apt-get remove -y %s' "$pkg" ;;
         snap|snap-classic) printf 'sudo snap remove %s' "$pkg" ;;
@@ -375,13 +375,22 @@ platform_revert_command() {
                 if [[ -n "$ver" ]]; then printf 'uv python uninstall %s' "$ver"; else printf '# Python was installed by uv; run: uv python uninstall <version>'; fi
             else
                 printf 'uv python uninstall %s' "$pkg"
-            fi ;;
+            fi
+            for extra in $(extra_list "$cap"); do printf '\nuv python uninstall %s' "$extra"; done ;;
         fnm-node)
-            if [[ "$pkg" == "lts" ]]; then printf 'fnm uninstall lts-latest'; else printf 'fnm uninstall %s' "$pkg"; fi ;;
+            if [[ "$pkg" == "lts" ]]; then printf 'fnm uninstall lts-latest'; else printf 'fnm uninstall %s' "$pkg"; fi
+            for extra in $(extra_list "$cap"); do printf '\nfnm uninstall %s' "$extra"; done ;;
         ollama-model)      printf 'ollama rm %s' "$pkg" ;;
         action)            printf '# action: %s (no package to remove)' "$cap" ;;
         script|script-tag|git-clone|manual|chrome)
                            printf '# %s is managed by its own installer; remove it manually' "$cap" ;;
         *)                 printf '# no revert command for %s' "$cap" ;;
     esac
+    if [[ "$cap" == "lang.java" ]]; then
+        for extra in $(extra_list "$cap"); do
+            case "$type" in
+                apt) printf '\nsudo apt-get remove -y openjdk-%s-jdk' "$extra" ;;
+            esac
+        done
+    fi
 }

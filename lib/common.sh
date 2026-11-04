@@ -171,6 +171,19 @@ profile_override() {
 bootstrap_path() {
     platform_bootstrap_path
     export PATH="$HOME/.local/share/fnm:$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.bun/bin:$HOME/go/bin:$HOME/.jenv/bin:$PATH"
+    # uv can put its python3 shims outside ~/.local/bin when XDG_DATA_HOME is
+    # customised. Ask uv where they are instead of assuming.
+    if has_cmd uv; then
+        local uvbin
+        uvbin=$(uv python dir --bin 2>/dev/null || true)
+        if [[ -n "$uvbin" && -d "$uvbin" ]]; then
+            case ":$PATH:" in
+                *":$uvbin:"*) ;;
+                *) PATH="$uvbin:$PATH" ;;
+            esac
+            export PATH
+        fi
+    fi
 }
 
 # ── Catalog (catalog.json) ───────────────────────────────────────────────────
@@ -621,7 +634,7 @@ uv_python_installed() {
 # Do not execute python3 here: on a fresh macOS it can open the Command Line
 # Tools installer dialog. Compare the shim and the requested interpreter.
 uv_python_default_ok() {
-    local ver="$1" bindir py want_path
+    local ver="$1" bindir py want_path minor target
     uv_python_installed "$ver" || return 1
     py=$(command -v python3 2>/dev/null) || return 1
     want_path=$(uv python find "$ver" 2>/dev/null) || return 1
@@ -631,9 +644,12 @@ uv_python_default_ok() {
     bindir=$(uv python dir --bin 2>/dev/null) || return 1
     [[ "$(cd "$(dirname "$py")" 2>/dev/null && pwd -P)" == "$(cd "$bindir" 2>/dev/null && pwd -P)" ]] || return 1
     if [[ -L "$py" ]]; then
-        case "$(readlink "$py")" in
-            *"$ver"*) return 0 ;;
-            *)        return 1 ;;
+        minor="$ver"
+        case "$ver" in *.*.*) minor="${ver%.*}" ;; esac
+        target=$(readlink "$py")
+        case "$target" in
+            *"$minor"*) return 0 ;;
+            *)          return 1 ;;
         esac
     fi
     return 0
@@ -664,13 +680,13 @@ runtime_versions() {
             if has_cmd uv; then
                 out=$(uv python list --only-installed --managed-python 2>/dev/null \
                     | sed -nE 's/^[[:space:]]*cpython-([0-9]+\.[0-9]+\.[0-9]+)-.*/\1/p' \
-                    | sort -t. -k1,1n -k2,2n -k3,3n | tr '\n' ' ')
+                    | sort -u -t. -k1,1n -k2,2n -k3,3n | tr '\n' ' ')
             fi ;;
         lang.node)
             if has_cmd fnm; then
                 out=$(fnm list 2>/dev/null \
                     | sed -nE 's/.*v([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' \
-                    | sort -t. -k1,1n -k2,2n -k3,3n | tr '\n' ' ')
+                    | sort -u -t. -k1,1n -k2,2n -k3,3n | tr '\n' ' ')
             fi ;;
         lang.java)
             out="$(java_major 2>/dev/null || true)"
@@ -902,6 +918,7 @@ install_uv_py() {
     if ! has_cmd uv; then log_warn "uv not on PATH — install uv first"; warn "uv is not on PATH; install lang.uv first."; return 1; fi
     info "Installing Python $ver via uv (no compiling)..."
     if uv python install --default "$ver"; then
+        bootstrap_path
         if [[ -n "$cap" ]]; then set_state "TAG_${cap}" "$ver"; fi
         log_success "Python $ver installed (python3 and python point to it)"
         return 0
