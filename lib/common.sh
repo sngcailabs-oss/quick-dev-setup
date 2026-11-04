@@ -36,6 +36,10 @@ set -euo pipefail
 VERSION="1.0.0"
 PROG="devsetup"
 
+# Default Java when the user does not pin a major. This is the current LTS,
+# not the newest GA release; users can --pin lang.java=27 for that.
+JAVA_DEFAULT_LTS="${JAVA_DEFAULT_LTS:-25}"
+
 DRY_RUN=0
 ASSUME_YES=0
 PRESET="standard"
@@ -46,6 +50,11 @@ READ_ONLY=0
 HAD_FAILURE=0
 ITEM_FILTER=""
 ITEM_FILTER_GIVEN=0
+# Version pins: "|lang.python=3.12|lang.node=22|". PINS holds persisted and
+# run-time pins; PIN_CLI remembers only the ones passed on the command line, so
+# the interactive prompt can skip those.
+PINS=""
+PIN_CLI=""
 # shellcheck disable=SC2034  # read by lib/platform-macos.sh
 CLT_CACHE=""
 NEEDS_INPUT_SUMMARY=()
@@ -172,7 +181,7 @@ bootstrap_path() {
 #          1    = Starter      2 = Standard     3 = Full       4 = AI
 #   check: cmd:<binary> · pkg: · app:<path> · file:<path> · marker:<path>
 #          node:<major>|lts · py:<version>|latest · model:<name> · gitcfg:<key>
-#          java21 · never (always available, e.g. an action)
+#          java:lts|java:<major> · never (always available, e.g. an action)
 CAT=()
 add_item() { CAT[${#CAT[@]}]="$1|$2|$3|$4|$5|$6"; }
 
@@ -211,7 +220,7 @@ load_catalog() {
         add_item "lang.python"                 "Python (latest)"       60   "latest stable CPython, managed by uv"            req "py:latest"
         add_item "lang.fnm"                    "fnm"                   5    "fast Node version manager"                       req "cmd:fnm"
         add_item "lang.node"                   "Node.js (latest LTS)"  70   "latest LTS runtime"                              req "node:lts"
-        add_item "lang.java21"                 "OpenJDK 21"            300  "current Java LTS"                                2   "java21"
+        add_item "lang.java"                   "OpenJDK (latest LTS)"  300  "latest Java LTS, pin for 21/17/etc"              2   "java:lts"
         add_item "lang.jenv"                   "jenv"                  1    "switch Java versions per project"                2   "cmd:jenv"
         add_item "lang.go"                     "Go"                    200  "Go toolchain"                                    2   "cmd:go"
         add_item "lang.bun"                    "Bun"                   40   "fast JS runtime and package manager"             2   "cmd:bun"
@@ -355,7 +364,7 @@ resolve_macos() {
         lang.python)                    printf 'uv-py|latest|' ;;
         lang.fnm)                       printf 'brew|fnm|' ;;
         lang.node)                      printf 'fnm-node|lts|' ;;
-        lang.java21)                    printf 'brew|openjdk@21|' ;;
+        lang.java)                      printf 'brew|openjdk@%s|' "$JAVA_DEFAULT_LTS" ;;
         lang.jenv)                      printf 'brew|jenv|' ;;
         lang.go)                        printf 'brew|go|' ;;
         lang.bun)                       printf 'brew|bun|' ;;
@@ -446,7 +455,7 @@ resolve_linux() {
         lang.python)                    printf 'uv-py|latest|' ;;
         lang.fnm)                       printf 'script|https://fnm.vercel.app/install|--skip-shell' ;;
         lang.node)                      printf 'fnm-node|lts|' ;;
-        lang.java21)                    printf 'apt|openjdk-21-jdk|' ;;
+        lang.java)                      printf 'apt|openjdk-%s-jdk|' "$JAVA_DEFAULT_LTS" ;;
         lang.jenv)                      printf 'git-clone|https://github.com/jenv/jenv.git|'"$HOME/.jenv" ;;
         lang.go)                        printf 'snap|go|--classic' ;;
         lang.bun)                       printf 'script|https://bun.sh/install|' ;;
@@ -507,6 +516,36 @@ resolve_linux() {
     esac
 }
 
+# Runtime resolution: apply a version pin after the OS resolver has chosen the
+# default package type. Keeping this separate leaves `resolve` pure for docs.
+effective_resolve() {
+    local cap="$1" line type pkg extra pin
+    line=$(resolve "$cap")
+    IFS='|' read -r type pkg extra <<< "$line"
+    pin=$(pin_get "$cap")
+    case "$cap" in
+        lang.python|lang.node)
+            [[ -n "$pin" ]] && pkg="$pin"
+            ;;
+        lang.java)
+            if [[ -n "$pin" && "$pin" != "lts" ]]; then
+                case "$OS" in
+                    macos) type=brew; pkg="openjdk@${pin}" ;;
+                    *)     type=apt;  pkg="openjdk-${pin}-jdk" ;;
+                esac
+            fi
+            ;;
+    esac
+    printf '%s|%s|%s' "$type" "$pkg" "$extra"
+}
+
+java_runtime_major() {
+    local ver
+    ver=$(pin_get lang.java)
+    [[ -z "$ver" || "$ver" == "lts" ]] && ver="$JAVA_DEFAULT_LTS"
+    printf '%s' "$ver"
+}
+
 # ── Checks ──────────────────────────────────────────────────────────────────
 item_matches_filter() {
     local cap="$1"
@@ -538,6 +577,107 @@ java_major() {
     java -version 2>&1 | head -n 1 | sed 's/.*version "\([0-9]*\).*/\1/' | tr -d '\n'
 }
 
+# ── Version pins ────────────────────────────────────────────────────────────
+# The catalog names a capability, not a version. A pin narrows one of the
+# version-aware capabilities; without a pin they default to the latest release.
+_pin_update() {
+    local target="$1" cap="$2" ver="$3" out="" entry current
+    case "$target" in
+        PINS)    current="$PINS" ;;
+        PIN_CLI) current="$PIN_CLI" ;;
+    esac
+    local IFS='|'
+    for entry in $current; do
+        [[ -z "$entry" ]] && continue
+        [[ "${entry%%=*}" == "$cap" ]] && continue
+        out="${out}|${entry}"
+    done
+    case "$target" in
+        PINS)    PINS="${out}|${cap}=${ver}" ;;
+        PIN_CLI) PIN_CLI="${out}|${cap}=${ver}" ;;
+    esac
+}
+
+_pin_lookup() {
+    local target="$1" cap="$2" entry current
+    case "$target" in
+        PINS)    current="$PINS" ;;
+        PIN_CLI) current="$PIN_CLI" ;;
+    esac
+    local IFS='|'
+    for entry in $current; do
+        [[ "${entry%%=*}" == "$cap" ]] && { printf '%s' "${entry#*=}"; return 0; }
+    done
+    return 0
+}
+
+pin_put()      { _pin_update PINS "$1" "$2"; }
+pin_cli_put()  { _pin_update PINS "$1" "$2"; _pin_update PIN_CLI "$1" "$2"; }
+pin_from_cli() { [[ -n "$(_pin_lookup PIN_CLI "$1")" ]]; }
+
+pin_get() {
+    local cap="$1" ver
+    ver=$(_pin_lookup PINS "$cap")
+    if [[ -z "$ver" ]]; then ver=$(get_state "PIN_${cap}"); fi
+    printf '%s' "$ver"
+}
+
+load_pins() {
+    PINS=""
+    [[ -f "$STATE_FILE" ]] || return 0
+    local key val
+    while IFS='=' read -r key val; do
+        case "$key" in
+            PIN_*) pin_put "${key#PIN_}" "$val" ;;
+        esac
+    done < "$STATE_FILE"
+}
+
+pin_set() {
+    local cap="$1" ver="$2"
+    pin_put "$cap" "$ver"
+    if [[ "$DRY_RUN" != "1" && "$READ_ONLY" != "1" && "$NO_WRITE" != "1" ]]; then
+        set_state "PIN_${cap}" "$ver"
+    fi
+}
+
+versioned_cap() {
+    case "$1" in
+        lang.python|lang.node|lang.java) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+pin_default() {
+    case "$1" in
+        lang.python) printf 'latest' ;;
+        lang.node)   printf 'lts' ;;
+        lang.java)   printf 'lts' ;;
+        *)           printf '' ;;
+    esac
+}
+
+validate_pin() {
+    local cap="$1" ver="$2"
+    if ! versioned_cap "$cap"; then
+        error "$cap does not accept a version pin (only lang.python, lang.node, lang.java)"
+        return 1
+    fi
+    if [[ -z "$ver" ]]; then
+        error "Version pin for $cap is empty"
+        return 1
+    fi
+    if [[ ! "$ver" =~ ^[A-Za-z0-9._/@:+-]+$ ]]; then
+        error "Invalid version '$ver' for $cap"
+        return 1
+    fi
+    if [[ "$cap" == "lang.java" && "$ver" != "lts" && ! "$ver" =~ ^[0-9]+$ ]]; then
+        error "Java pin must be an LTS/GA major such as 21, 25 or 27 (or 'lts')"
+        return 1
+    fi
+    return 0
+}
+
 # ── Latest-version resolution ───────────────────────────────────────────────
 # `uv python list` includes the versions bundled with the installed uv, so this
 # needs no network. There is deliberately no hardcoded fallback: without uv we
@@ -551,24 +691,67 @@ latest_python_version() {
         | tail -n 1
 }
 
+latest_python_patch() {
+    local minor="${1:-}"
+    has_cmd uv || return 0
+    uv python list 2>/dev/null \
+        | sed -nE 's/^[[:space:]]*cpython-([0-9]+\.[0-9]+\.[0-9]+)-.*/\1/p' \
+        | awk -v m="$minor" 'm == "" || index($0, m ".") == 1' \
+        | sort -t. -k1,1n -k2,2n -k3,3n \
+        | tail -n 1
+}
+
+installed_python_patch() {
+    local minor="${1:-}"
+    has_cmd uv || return 0
+    uv python list --only-installed --managed-python 2>/dev/null \
+        | sed -nE 's/^[[:space:]]*cpython-([0-9]+\.[0-9]+\.[0-9]+)-.*/\1/p' \
+        | awk -v m="$minor" 'm == "" || index($0, m ".") == 1' \
+        | sort -t. -k1,1n -k2,2n -k3,3n \
+        | tail -n 1
+}
+
+latest_node_lts() {
+    has_cmd fnm || return 0
+    fnm list-remote --lts --latest 2>/dev/null \
+        | tail -n 1 \
+        | tr -d 'v[:space:]'
+}
+
+fnm_default_version() {
+    local ver
+    has_cmd fnm || return 0
+    ver=$(fnm default 2>/dev/null | tr -d 'v[:space:]' | sed 's/.*->//')
+    if [[ ! "$ver" =~ ^[0-9] ]]; then
+        ver=$(fnm list 2>/dev/null | sed -nE 's/.*\* v([0-9.]+).*/\1/p' | head -n 1)
+    fi
+    printf '%s' "$ver"
+}
+
 # True only for a uv-managed interpreter, so a system Python with the same
-# major.minor does not make devsetup skip the install.
+# major.minor does not make devsetup skip the install. Accepts a full patch
+# version as well as a major.minor request.
 uv_python_installed() {
-    local ver="$1"
+    local ver="$1" pattern
     [[ -n "$ver" ]] || return 1
     has_cmd uv || return 1
+    pattern="${ver//./\\.}"
     uv python list --only-installed --managed-python 2>/dev/null \
-        | grep -q "cpython-${ver}\\."
+        | grep -qE "cpython-${pattern}([.-]|$)"
 }
 
 # The newest interpreter is only useful if `python3` actually points at it.
 # Do not execute python3 here: on a fresh macOS it can open the Command Line
-# Tools installer dialog. Compare the shim's location instead.
+# Tools installer dialog. Compare the shim and the requested interpreter.
 uv_python_default_ok() {
-    local ver="$1" bindir py
+    local ver="$1" bindir py want_path
     uv_python_installed "$ver" || return 1
-    bindir=$(uv python dir --bin 2>/dev/null) || return 1
     py=$(command -v python3 2>/dev/null) || return 1
+    want_path=$(uv python find "$ver" 2>/dev/null) || return 1
+    if [[ -n "$want_path" ]] && [[ "$(resolve_link "$py")" == "$(resolve_link "$want_path")" ]]; then
+        return 0
+    fi
+    bindir=$(uv python dir --bin 2>/dev/null) || return 1
     [[ "$(cd "$(dirname "$py")" 2>/dev/null && pwd -P)" == "$(cd "$bindir" 2>/dev/null && pwd -P)" ]] || return 1
     if [[ -L "$py" ]]; then
         case "$(readlink "$py")" in
@@ -584,6 +767,7 @@ canonical_capability() {
     case "$1" in
         lang.python312) printf 'lang.python' ;;
         lang.node22)    printf 'lang.node' ;;
+        lang.java21)    printf 'lang.java' ;;
         *)              printf '%s' "$1" ;;
     esac
 }
@@ -617,7 +801,7 @@ check_any_path() {
 }
 
 check_item() {
-    local spec="$1" type="$2" pkg="$3"
+    local spec="$1" type="$2" pkg="$3" cap="${4:-}"
     local kind="${spec%%:*}" arg="${spec#*:}"
     case "$kind" in
         cmd)    check_any_cmd "$arg" ;;
@@ -631,19 +815,31 @@ check_item() {
             return 1
             ;;
         node)
-            if [[ "$arg" == "lts" ]]; then
+            local want="$arg" pat
+            if [[ "$want" == "lts" ]]; then
+                want=$(pin_get "$cap")
+                [[ -z "$want" ]] && want="lts"
+            fi
+            if [[ "$want" == "lts" ]]; then
                 has_cmd fnm && fnm list 2>/dev/null | grep -q 'lts-latest'
             else
-                has_cmd fnm && fnm list 2>/dev/null | grep -q "v${arg}"
+                pat="${want//./\\.}"
+                has_cmd fnm && fnm list 2>/dev/null | grep -qE "v${pat}([.][0-9]|[[:space:]]|$)"
             fi
             ;;
         py)
-            if [[ "$arg" == "latest" ]]; then
-                local want
-                want=$(latest_python_version)
+            local want="$arg" pat
+            if [[ "$want" == "latest" ]]; then
+                want=$(pin_get "$cap")
+                [[ -z "$want" ]] && want=$(latest_python_version)
+            fi
+            [[ -n "$want" ]] || return 1
+            if [[ "$want" == "latest" ]]; then return 1; fi
+            pat="${want//./\\.}"
+            if uv_python_installed "$want"; then
                 uv_python_default_ok "$want"
             else
-                has_cmd uv && uv python list 2>/dev/null | grep -q "$arg"
+                has_cmd uv && uv python list 2>/dev/null | grep -qE "cpython-${pat}([.-]|$)"
             fi
             ;;
         model)  has_cmd ollama && ollama list 2>/dev/null | grep -q "$arg" ;;
@@ -655,7 +851,14 @@ check_item() {
                 [[ -n "$(git config --global user.name 2>/dev/null || true)" ]] || return 1
             fi
             ;;
-        java21) [[ "$(java_major || true)" == "21" ]] ;;
+        java)
+            local want="$arg"
+            if [[ "$want" == "lts" ]]; then
+                want=$(pin_get "$cap")
+                [[ -z "$want" || "$want" == "lts" ]] && want="$JAVA_DEFAULT_LTS"
+            fi
+            [[ "$(java_major || true)" == "$want" ]]
+            ;;
         never)  return 1 ;;
         *)      return 1 ;;
     esac
@@ -1142,7 +1345,7 @@ install_action() {
 # ── Dispatch ────────────────────────────────────────────────────────────────
 install_capability() {
     local cap="$1" name="$2" check="${3:-}" info_line type pkg extra
-    info_line=$(resolve "$cap")
+    info_line=$(effective_resolve "$cap")
     IFS='|' read -r type pkg extra <<< "$info_line"
     case "$type" in
         na)             log_info "$name is not available on $(os_label) — skipped"; return 0 ;;
@@ -1173,18 +1376,29 @@ post_install() { platform_post_install "$1"; }
 # ── Revert plan ─────────────────────────────────────────────────────────────
 # Read-only: prints the commands that would remove what devsetup installed.
 # It never runs them. Useful for a test run on a real machine.
+has_install_markers() {
+    [[ -f "$STATE_FILE" ]] && grep -q '^INSTALLED_' "$STATE_FILE" 2>/dev/null
+}
+
 cmd_revert_plan() {
-    local p i cap name mb desc tier check type pkg extra cmd found=0
+    local p i cap name mb desc tier check type pkg extra cmd found=0 attributed=0
     header "Revert plan"
     printf '  %s\n' "${DIM}Commands are printed only. Nothing is removed.${NC}"
+    if has_install_markers; then
+        attributed=1
+    else
+        warn "No install history found; this may list tools you installed yourself."
+    fi
     for p in $(seq 1 10); do
         load_catalog "$p"
         local printed_phase=0
         for i in "${!CAT[@]}"; do
             IFS='|' read -r cap name mb desc tier check <<< "${CAT[$i]}"
-            IFS='|' read -r type pkg extra <<< "$(resolve "$cap")"
+            IFS='|' read -r type pkg extra <<< "$(effective_resolve "$cap")"
             [[ "$type" == "na" ]] && continue
             [[ "$type" == "action" ]] && continue
+            # Once devsetup has recorded installs, trust only that history.
+            if (( attributed == 1 )) && [[ "$(get_state "INSTALLED_${cap}")" != "1" ]]; then continue; fi
             # For package-manager types, ask the package manager. A tool that
             # happens to exist (Apple's /usr/bin/jq, for example) was not
             # installed by devsetup and must not appear in the revert plan.
@@ -1283,7 +1497,7 @@ print_keys() {
 }
 
 render_phase() {
-    local p="$1" i item cap name mb desc tier check type pkg extra
+    local p="$1" i item cap name mb desc tier check type pkg extra pin shown
     local box tierlabel sizeh idx total_mb=0 selected_n=0
 
     printf '\n'
@@ -1296,7 +1510,7 @@ render_phase() {
     for i in "${!CAT[@]}"; do
         item="${CAT[$i]}"
         IFS='|' read -r cap name mb desc tier check <<< "$item"
-        IFS='|' read -r type pkg extra <<< "$(resolve "$cap")"
+        IFS='|' read -r type pkg extra <<< "$(effective_resolve "$cap")"
         idx=$(( i + 1 ))
 
         case "${INST[$i]}" in
@@ -1307,13 +1521,16 @@ render_phase() {
 
         if [[ "$tier" == "req" ]]; then tierlabel="REQUIRED"; else tierlabel=""; fi
         sizeh=$(human_mb "$mb")
+        pin=$(pin_get "$cap")
+        shown="$name"
+        [[ -n "$pin" ]] && shown="$name [$pin]"
 
         if [[ "${INST[$i]}" == "1" ]]; then
-            printf '  %2d %s %-28s %-9s %8s  %s\n' "$idx" "$box" "$name" "$tierlabel" "$sizeh" "$desc"
+            printf '  %2d %s %-28s %-9s %8s  %s\n' "$idx" "$box" "$shown" "$tierlabel" "$sizeh" "$desc"
         elif [[ "${INST[$i]}" == "-1" ]]; then
-            printf '  %2d %s %-28s %-9s %8s  %s %s(not on %s)%s\n' "$idx" "$box" "$name" "$tierlabel" "$sizeh" "$desc" "$DIM" "$(os_label)" "$NC"
+            printf '  %2d %s %-28s %-9s %8s  %s %s(not on %s)%s\n' "$idx" "$box" "$shown" "$tierlabel" "$sizeh" "$desc" "$DIM" "$(os_label)" "$NC"
         else
-            printf '  %2d %s %-28s %-9s %8s  %s\n' "$idx" "$box" "$name" "$tierlabel" "$sizeh" "$desc"
+            printf '  %2d %s %-28s %-9s %8s  %s\n' "$idx" "$box" "$shown" "$tierlabel" "$sizeh" "$desc"
             if [[ "${SEL[$i]}" == "1" ]]; then
                 total_mb=$(( total_mb + mb ))
                 selected_n=$(( selected_n + 1 ))
@@ -1369,6 +1586,26 @@ set_all() {
     done
 }
 
+# Python needs uv and Node needs fnm. Select the dependency automatically
+# instead of failing when a selective --items list names only the runtime.
+ensure_phase_deps() {
+    local i cap want_python=0 want_node=0
+    for i in "${!CAT[@]}"; do
+        [[ "${SEL[$i]}" == "1" ]] || continue
+        cap="${CAT[$i]%%|*}"
+        case "$cap" in
+            lang.python) want_python=1 ;;
+            lang.node)   want_node=1 ;;
+        esac
+    done
+    for i in "${!CAT[@]}"; do
+        [[ "${INST[$i]}" == "0" ]] || continue
+        cap="${CAT[$i]%%|*}"
+        if (( want_python == 1 )) && [[ "$cap" == "lang.uv" ]]; then SEL[$i]=1; fi
+        if (( want_node == 1 )) && [[ "$cap" == "lang.fnm" ]]; then SEL[$i]=1; fi
+    done
+}
+
 run_phase() {
     local p="$1"
     load_catalog "$p"
@@ -1389,10 +1626,10 @@ run_phase() {
     for i in "${!CAT[@]}"; do
         item="${CAT[$i]}"
         IFS='|' read -r cap name mb desc tier check <<< "$item"
-        IFS='|' read -r type pkg extra <<< "$(resolve "$cap")"
+        IFS='|' read -r type pkg extra <<< "$(effective_resolve "$cap")"
         if [[ "$type" == "na" ]]; then
             INST[$i]=-1; SEL[$i]=0; DEFAULT_SEL[$i]=0
-        elif check_item "$check" "$type" "$pkg"; then
+        elif check_item "$check" "$type" "$pkg" "$cap"; then
             INST[$i]=1;  SEL[$i]=0; DEFAULT_SEL[$i]=0
         else
             INST[$i]=0
@@ -1421,6 +1658,7 @@ run_phase() {
     # The selection screen loops until the user presses enter with something
     # selected. Pressing enter on an empty list must not silently skip a phase.
     while :; do
+        ensure_phase_deps
         if [[ "$ASSUME_YES" != "1" ]]; then
             render_phase "$p"
             read -r -p "  > " answer || answer=""
@@ -1521,6 +1759,29 @@ run_phase() {
         # Otherwise fall through and show the list again.
     done
 
+    # Ask for versions only for items the user actually selected. A value from
+    # --pin skips the prompt; a previously saved pin becomes the default.
+    if [[ "$ASSUME_YES" != "1" ]] && [[ -t 0 ]]; then
+        local vi cur v
+        for vi in "${!CAT[@]}"; do
+            if [[ "${INST[$vi]}" != "0" ]] || [[ "${SEL[$vi]}" != "1" ]]; then continue; fi
+            IFS='|' read -r cap name mb desc tier check <<< "${CAT[$vi]}"
+            versioned_cap "$cap" || continue
+            pin_from_cli "$cap" && continue
+            cur=$(pin_get "$cap")
+            [[ -z "$cur" ]] && cur=$(pin_default "$cap")
+            printf '\n  %s\n' "${BOLD}${name}${NC}"
+            read -r -p "  Version [$cur]: " v || v=""
+            v="${v//[[:space:]]/}"
+            [[ -z "$v" ]] && v="$cur"
+            if validate_pin "$cap" "$v"; then
+                pin_set "$cap" "$v"
+            else
+                warn "Keeping $cur for $cap"
+            fi
+        done
+    fi
+
     if ! confirm "Install $count item(s), about $(human_mb "$total")?"; then
         info "Skipped."
         record_skips "$p"
@@ -1553,11 +1814,15 @@ run_phase() {
                 if [[ "$check" != "never" ]] && [[ "$DRY_RUN" != "1" ]]; then
                     # An installer can exit 0 and still leave nothing behind
                     # (a skipped prompt, a no-op action). Believe the check.
-                    IFS='|' read -r v_type v_pkg _ <<< "$(resolve "$cap")"
-                    if [[ "$v_type" != "na" ]] && ! check_item "$check" "$v_type" "$v_pkg"; then
+                    IFS='|' read -r v_type v_pkg _ <<< "$(effective_resolve "$cap")"
+                    if [[ "$v_type" != "na" ]] && ! check_item "$check" "$v_type" "$v_pkg" "$cap"; then
                         warn "$name reported success, but the check still fails"
                         failed=1
                         FAILED_SUMMARY[${#FAILED_SUMMARY[@]}]="$cap (installed but not detected)"
+                    else
+                        # Remember what devsetup installed, so --revert-plan does
+                        # not suggest removing tools that were already here.
+                        set_state "INSTALLED_${cap}" "1"
                     fi
                 fi
             fi
@@ -1689,7 +1954,30 @@ update_state_of() {
             if [[ -n "$latest" ]] && [[ "$latest" != "$stored" ]]; then printf '1'; else printf '2'; fi ;;
         uv-py)
             if [[ "$pkg" == "latest" ]]; then
-                if uv_python_installed "$(latest_python_version)"; then printf '0'; else printf '1'; fi
+                local want_minor want_patch have_patch
+                want_minor=$(latest_python_version)
+                want_patch=$(latest_python_patch "$want_minor")
+                have_patch=$(installed_python_patch "$want_minor")
+                if [[ -n "$want_patch" && -n "$have_patch" && "$want_patch" == "$have_patch" ]]; then
+                    printf '0'
+                elif [[ -n "$want_minor" ]] && uv_python_installed "$want_minor"; then
+                    printf '1'
+                else
+                    printf '1'
+                fi
+            else
+                printf '2'
+            fi ;;
+        fnm-node)
+            if [[ "$pkg" == "lts" ]]; then
+                local want_lts have_lts
+                want_lts=$(latest_node_lts)
+                have_lts=$(fnm_default_version)
+                if [[ -n "$want_lts" && -n "$have_lts" && "$want_lts" != "$have_lts" ]]; then
+                    printf '1'
+                else
+                    printf '0'
+                fi
             else
                 printf '2'
             fi ;;
@@ -1706,9 +1994,9 @@ build_update_list() {
         for i in "${!CAT[@]}"; do
             item="${CAT[$i]}"
             IFS='|' read -r cap name mb desc tier check <<< "$item"
-            IFS='|' read -r type pkg extra <<< "$(resolve "$cap")"
+            IFS='|' read -r type pkg extra <<< "$(effective_resolve "$cap")"
             if ! update_capable "$type"; then continue; fi
-            if ! check_item "$check" "$type" "$pkg"; then continue; fi
+            if ! check_item "$check" "$type" "$pkg" "$cap"; then continue; fi
             st=$(update_state_of "$type" "$pkg" "$extra" "$cap")
             n=${#UPD_CAPS[@]}
             UPD_CAPS[$n]="$cap"
@@ -1785,8 +2073,8 @@ upd_npm() {
 }
 
 upd_uv_py() {
-    local ver="$1" cap="${2:-}"
-    if [[ "$ver" == "latest" ]]; then ver=$(latest_python_version); fi
+    local ver="$1" cap="${2:-}" want_latest=0
+    if [[ "$ver" == "latest" ]]; then want_latest=1; ver=$(latest_python_version); fi
     if [[ -z "$ver" ]]; then
         if [[ "$DRY_RUN" == "1" ]]; then
             info "[dry-run] uv python install --default (latest stable; resolved after uv is installed)"
@@ -1798,7 +2086,11 @@ upd_uv_py() {
     fi
     if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] uv python install --default $ver"; return 0; fi
     info "Updating Python $ver..."
-    if uv python install --default "$ver" >/dev/null 2>&1 || uv python upgrade "$ver" >/dev/null 2>&1; then
+    if [[ "$want_latest" == "1" ]]; then
+        # Upgrade the installed patch first, then make sure python3 points at it.
+        uv python upgrade "$ver" >/dev/null 2>&1 || true
+    fi
+    if uv python install --default "$ver" >/dev/null 2>&1; then
         if [[ -n "$cap" ]]; then set_state "TAG_${cap}" "$ver"; fi
         log_success "Python $ver updated"; return 0
     fi
@@ -1839,7 +2131,7 @@ upd_model() {
 
 update_capability() {
     local cap="$1" name="$2" line type pkg extra
-    line=$(resolve "$cap")
+    line=$(effective_resolve "$cap")
     IFS='|' read -r type pkg extra <<< "$line"
     case "$type" in
         brew)              upd_brew "$pkg" "$name" ;;
@@ -2063,11 +2355,11 @@ cmd_audit() {
                 printf '\n  %s\n' "${BOLD}${p}. $(phase_title "$p")${NC}"
                 printed=1
             fi
-            IFS='|' read -r type pkg extra <<< "$(resolve "$cap")"
+            IFS='|' read -r type pkg extra <<< "$(effective_resolve "$cap")"
             if [[ "$type" == "na" ]]; then
                 unavailable=$(( unavailable + 1 ))
                 printf '       %s %-28s %s\n' "${DIM}--${NC}" "$name" "${DIM}not on this OS${NC}"
-            elif check_item "$check" "$type" "$pkg"; then
+            elif check_item "$check" "$type" "$pkg" "$cap"; then
                 ok=$(( ok + 1 ))
                 printf '       %s %-28s %s\n' "${GREEN}ok${NC}" "$name" "${DIM}installed${NC}"
             elif is_skipped "$p" "$cap"; then
@@ -2101,13 +2393,13 @@ cmd_health() {
         for i in "${!CAT[@]}"; do
             item="${CAT[$i]}"
             IFS='|' read -r cap name mb desc tier check <<< "$item"
-            IFS='|' read -r type pkg extra <<< "$(resolve "$cap")"
+            IFS='|' read -r type pkg extra <<< "$(effective_resolve "$cap")"
             if [[ "$type" == "na" ]]; then continue; fi
             if [[ "$check" == "never" ]]; then continue; fi
             if ! item_matches_filter "$cap"; then continue; fi
             if is_skipped "$p" "$cap"; then continue; fi
             total=$(( total + 1 ))
-            if check_item "$check" "$type" "$pkg"; then ok=$(( ok + 1 )); fi
+            if check_item "$check" "$type" "$pkg" "$cap"; then ok=$(( ok + 1 )); fi
         done
         grand_ok=$(( grand_ok + ok ))
         grand_total=$(( grand_total + total ))
@@ -2135,13 +2427,13 @@ verify_state_integrity() {
         for i in "${!CAT[@]}"; do
             item="${CAT[$i]}"
             IFS='|' read -r cap name mb desc tier check <<< "$item"
-            IFS='|' read -r type pkg extra <<< "$(resolve "$cap")"
+            IFS='|' read -r type pkg extra <<< "$(effective_resolve "$cap")"
             if [[ "$type" == "na" ]]; then continue; fi
             if [[ "$check" == "never" ]]; then continue; fi
             if is_skipped "$p" "$cap"; then continue; fi
             # Out-of-scope for the current preset means "not yet", not "missing".
             if ! tier_included "$tier"; then continue; fi
-            if ! check_item "$check" "$type" "$pkg"; then stale=1; break; fi
+            if ! check_item "$check" "$type" "$pkg" "$cap"; then stale=1; break; fi
         done
         if [[ "$stale" == "1" ]]; then
             phase_set "$p" "PENDING"
@@ -2152,7 +2444,7 @@ verify_state_integrity() {
 
 # ── Profile export / import ─────────────────────────────────────────────────
 cmd_export() {
-    local out="${1:-$PROFILE_FILE}" p i item cap name mb desc tier check
+    local out="${1:-$PROFILE_FILE}" p i item cap name mb desc tier check pin
     local tmp="$out.tmp.$$"
     if [[ "$DRY_RUN" == "1" ]]; then
         info "[dry-run] would write a profile to $out"
@@ -2166,23 +2458,24 @@ cmd_export() {
         printf '# preset\t%s\n' "$PRESET"
         printf '# created\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')"
         printf '# ver\t%s\n' "$VERSION"
-        printf 'capability\tselected\n'
+        printf 'capability\tselected\tversion\n'
         for p in $(seq 1 10); do
             load_catalog "$p"
             for i in "${!CAT[@]}"; do
                 item="${CAT[$i]}"
                 IFS='|' read -r cap name mb desc tier check <<< "$item"
-                IFS='|' read -r x_type x_pkg _ <<< "$(resolve "$cap")"
+                IFS='|' read -r x_type x_pkg _ <<< "$(effective_resolve "$cap")"
+                pin=$(pin_get "$cap")
                 if [[ "$x_type" == "na" ]]; then
-                    printf '%s\t0\n' "$cap"
-                elif check_item "$check" "$x_type" "$x_pkg"; then
-                    printf '%s\t1\n' "$cap"     # you already have it
+                    printf '%s\t0\t%s\n' "$cap" "$pin"
+                elif check_item "$check" "$x_type" "$x_pkg" "$cap"; then
+                    printf '%s\t1\t%s\n' "$cap" "$pin"     # you already have it
                 elif is_skipped "$p" "$cap"; then
-                    printf '%s\t0\n' "$cap"     # you said no
+                    printf '%s\t0\t%s\n' "$cap" "$pin"     # you said no
                 elif tier_included "$tier"; then
-                    printf '%s\t1\n' "$cap"     # your preset asks for it
+                    printf '%s\t1\t%s\n' "$cap" "$pin"     # your preset asks for it
                 else
-                    printf '%s\t0\n' "$cap"
+                    printf '%s\t0\t%s\n' "$cap" "$pin"
                 fi
             done
         done
@@ -2194,7 +2487,7 @@ cmd_export() {
 }
 
 cmd_import() {
-    local file="$1" line cap val count=0
+    local file="$1" line cap val ver rest orig_cap count=0
     if [[ ! -f "$file" ]]; then error "No such profile: $file"; return 1; fi
     while IFS= read -r line; do
         case "$line" in
@@ -2202,11 +2495,35 @@ cmd_import() {
             \#*) continue ;;
             '') continue ;;
         esac
-        cap="${line%%	*}"
-        val="${line##*	}"
+        ver=""
+        case "$line" in
+            *$'\t'*$'\t'*)
+                rest="${line%$'\t'*}"
+                ver="${line##*$'\t'}"
+                cap="${rest%%$'\t'*}"
+                val="${rest##*$'\t'}"
+                ;;
+            *)
+                cap="${line%%$'\t'*}"
+                val="${line##*$'\t'}"
+                ;;
+        esac
+        val="${val%$'\r'}"
+        ver="${ver%$'\r'}"
+        orig_cap="$cap"
         cap=$(canonical_capability "$cap")
+        if [[ -z "$ver" ]]; then
+            case "$orig_cap" in
+                lang.python312) ver="3.12" ;;
+                lang.node22)    ver="22" ;;
+                lang.java21)    ver="21" ;;
+            esac
+        fi
         if [[ -n "$cap" ]]; then
             OVERRIDES="${OVERRIDES}|${cap}=${val}|"
+            if [[ -n "$ver" ]] && validate_pin "$cap" "$ver"; then
+                pin_set "$cap" "$ver"
+            fi
             count=$(( count + 1 ))
         fi
     done < "$file"
@@ -2233,7 +2550,8 @@ cap_alias() {
 }
 
 cmd_project() {
-    local dir="${1:-.}" need="" file nodever=""
+    local dir="${1:-.}" need="" file nodever="" nodeeng="" pyver="" pyreq=""
+    local pat cap found=0 missing=0
     printf '\n'
     rule
     printf '  %s\n' "${CYAN}${BOLD}What this project needs${NC}   $dir"
@@ -2241,22 +2559,30 @@ cmd_project() {
 
     file="$dir/.nvmrc"
     if [[ -f "$file" ]]; then
-        nodever=$(tr -d 'v\n ' < "$file")
+        nodever=$(head -n 1 "$file" | tr -d 'v\r\n ')
         step "Node pinned to $nodever by .nvmrc"
     fi
     file="$dir/package.json"
     if [[ -f "$file" ]]; then
         step "Node project detected (package.json)"
-        need="${need}lang.node "
+        need="${need}lang.fnm "
+        [[ -z "$nodever" ]] && need="${need}lang.node "
+        nodeeng=$(sed -nE 's/.*"node"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$file" | head -n 1)
         if grep -q '"pnpm"' "$file" 2>/dev/null; then need="${need}js.pnpm "; fi
         if grep -q '"typescript"' "$file" 2>/dev/null; then need="${need}js.typescript "; fi
+    fi
+    file="$dir/.python-version"
+    if [[ -f "$file" ]]; then
+        pyver=$(head -n 1 "$file" | tr -d '\r\n ')
+        step "Python pinned to $pyver by .python-version"
     fi
     file="$dir/pyproject.toml"
     if [[ -f "$file" ]]; then
         step "Python project detected (pyproject.toml)"
-        need="${need}lang.uv lang.python "
+        need="${need}lang.uv "
+        [[ -z "$pyver" ]] && need="${need}lang.python "
+        pyreq=$(sed -nE 's/^[[:space:]]*requires-python[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$file" | head -n 1)
     fi
-    [[ -f "$dir/.python-version" ]] && { step "Python version pinned"; need="${need}lang.python "; }
     if [[ -f "$dir/docker-compose.yml" ]] || [[ -f "$dir/compose.yaml" ]]; then
         step "Docker Compose file found"
         need="${need}ops.orbstack "
@@ -2265,12 +2591,11 @@ cmd_project() {
     [[ -d "$dir/.git" ]] && { step "Git repository"; need="${need}git.core git.gh "; }
 
     printf '\n'
-    if [[ -z "$need" ]] && [[ -z "$nodever" ]]; then
-        info "Nothing recognised. This check knows package.json, pyproject.toml, .nvmrc, Dockerfile and compose files."
+    if [[ -z "$need" ]] && [[ -z "$nodever" ]] && [[ -z "$nodeeng" ]] && [[ -z "$pyver" ]] && [[ -z "$pyreq" ]]; then
+        info "Nothing recognised. This check knows package.json, pyproject.toml, .nvmrc, .python-version, Dockerfile and compose files."
         return 0
     fi
 
-    local cap found=0 missing=0
     for cap in $need; do
         cap=$(cap_alias "$cap")
         if [[ -z "$cap" ]]; then continue; fi
@@ -2284,10 +2609,43 @@ cmd_project() {
     done
 
     if [[ -n "$nodever" ]]; then
-        if has_cmd fnm && fnm list 2>/dev/null | grep -q "v${nodever%%.*}"; then
+        pat="${nodever//./\\.}"
+        if has_cmd fnm && fnm list 2>/dev/null | grep -qE "v${pat}([.][0-9]|[[:space:]]|$)"; then
             printf '  %s Node %s (from .nvmrc)\n' "${GREEN}ok${NC}" "$nodever"
         else
             printf '  %s Node %s (from .nvmrc)  %s\n' "${YELLOW}..${NC}" "$nodever" "missing"
+            step "Install it with: fnm install $nodever"
+            missing=$(( missing + 1 ))
+        fi
+    fi
+    if [[ -n "$nodeeng" ]]; then
+        step "Node engines.node: $nodeeng"
+        pat=$(printf '%s' "$nodeeng" | grep -oE '[0-9]+(\.[0-9]+)*' | head -n 1 || true)
+        if [[ -n "$pat" ]] && has_cmd fnm && fnm list 2>/dev/null | grep -qE "v${pat//./\\.}([.][0-9]|[[:space:]]|$)"; then
+            printf '  %s Node %s (from engines.node)\n' "${GREEN}ok${NC}" "$pat"
+        elif [[ -n "$pat" ]]; then
+            printf '  %s Node %s (from engines.node)  %s\n' "${YELLOW}..${NC}" "$pat" "missing"
+            step "Install it with: fnm install $pat"
+            missing=$(( missing + 1 ))
+        fi
+    fi
+    if [[ -n "$pyver" ]]; then
+        if has_cmd uv && uv python find "$pyver" >/dev/null 2>&1; then
+            printf '  %s Python %s (from .python-version)\n' "${GREEN}ok${NC}" "$pyver"
+        else
+            printf '  %s Python %s (from .python-version)  %s\n' "${YELLOW}..${NC}" "$pyver" "missing"
+            step "Install it with: uv python install $pyver"
+            missing=$(( missing + 1 ))
+        fi
+    fi
+    if [[ -n "$pyreq" ]]; then
+        step "Python requires-python: $pyreq"
+        pat=$(printf '%s' "$pyreq" | grep -oE '3\.[0-9]+' | head -n 1 || true)
+        if [[ -n "$pat" ]] && has_cmd uv && uv python find "$pat" >/dev/null 2>&1; then
+            printf '  %s Python %s (from requires-python)\n' "${GREEN}ok${NC}" "$pat"
+        elif [[ -n "$pat" ]]; then
+            printf '  %s Python %s (from requires-python)  %s\n' "${YELLOW}..${NC}" "$pat" "missing"
+            step "Install it with: uv python install $pat"
             missing=$(( missing + 1 ))
         fi
     fi
@@ -2311,9 +2669,9 @@ has_capability() {
             item="${CAT[$i]}"
             IFS='|' read -r _c name mb desc tier check <<< "$item"
             if [[ "${item%%|*}" == "$cap" ]]; then
-                IFS='|' read -r type pkg extra <<< "$(resolve "$cap")"
+                IFS='|' read -r type pkg extra <<< "$(effective_resolve "$cap")"
                 if [[ "$type" == "na" ]]; then return 1; fi
-                if check_item "$check" "$type" "$pkg"; then return 0; fi
+                if check_item "$check" "$type" "$pkg" "$cap"; then return 0; fi
                 return 1
             fi
         done
@@ -2358,7 +2716,7 @@ cmd_selfcheck() {
 
             kind="${check%%:*}"
             case "$kind" in
-                cmd|pkg|app|file|marker|node|py|model|gitcfg|java21|never) ;;
+                cmd|pkg|app|file|marker|node|py|model|gitcfg|java|never) ;;
                 *)
                     printf '  %s %-28s unknown check kind "%s"\n' "${RED}fail${NC}" "$cap" "$kind"
                     problems=$(( problems + 1 ))
@@ -2390,6 +2748,7 @@ USAGE
   $PROG --preset starter     choose how much to install up front
   $PROG --phase 3            run just one phase
   $PROG --items a,b          install or audit only these capability keys
+  $PROG --pin cap=version    pin a runtime (lang.python=3.12, lang.node=22, lang.java=21)
   $PROG --audit              what is installed, what is missing
   $PROG --selfcheck          validate the catalog (no changes)
   $PROG --update             update installed tools, pick which ones
@@ -2645,7 +3004,7 @@ main() {
 
     # First pass: read every flag. Nothing is executed until the whole command
     # line is understood, so `--phase 3 --dry-run` cannot install anything.
-    local mode="" project_arg="" export_arg="" import_arg="" phase_arg="" items_arg=""
+    local mode="" project_arg="" export_arg="" import_arg="" phase_arg="" items_arg="" pin_args=""
     while (( $# > 0 )); do
         case "$1" in
             -h|--help)    mode="help";    shift ;;
@@ -2662,6 +3021,9 @@ main() {
             --items|--only)
                 if [[ -z "${2:-}" ]]; then error "$1 needs a comma-separated list of capability keys"; exit 1; fi
                 items_arg="$2"; ITEM_FILTER_GIVEN=1; shift 2 ;;
+            --pin)
+                if [[ -z "${2:-}" ]]; then error "--pin needs cap=version (e.g. lang.python=3.12)"; exit 1; fi
+                pin_args="${pin_args} ${2}"; shift 2 ;;
             --project)
                 mode="project"
                 if [[ -n "${2:-}" ]]; then project_arg="$2"; shift 2; else project_arg="."; shift; fi
@@ -2700,7 +3062,22 @@ main() {
     esac
 
     init_paths
+    load_pins
     bootstrap_path
+
+    # --pin is validated before any phase runs. In a dry run it only affects
+    # this process; a real run also records it in the state file.
+    if [[ -n "$pin_args" ]]; then
+        for _pin in $(printf '%s' "$pin_args" | tr ',' ' '); do
+            [[ -z "$_pin" ]] && continue
+            if [[ "$_pin" != *=* ]]; then error "--pin needs cap=version: $_pin"; exit 1; fi
+            _cap=$(canonical_capability "${_pin%%=*}")
+            _ver="${_pin#*=}"
+            if ! validate_pin "$_cap" "$_ver"; then exit 1; fi
+            pin_cli_put "$_cap" "$_ver"
+            pin_set "$_cap" "$_ver"
+        done
+    fi
 
     # A capability filter is validated before any phase runs, so a typo fails
     # immediately instead of silently selecting nothing.

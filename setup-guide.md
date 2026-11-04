@@ -415,7 +415,7 @@ Identity and the SSH key live here, not at the end, so you can clone on day one.
 | Python (latest) | 60 MB | req | latest stable, installed by uv with `--default` |
 | fnm | 5 MB | req | Node version manager |
 | Node.js (latest LTS) | 70 MB | req | latest LTS, installed by fnm |
-| OpenJDK 21 | 300 MB | 2 | current Java LTS |
+| OpenJDK (latest LTS) | 300 MB | 2 | Java 25 by default; pin 21/17/etc if needed |
 | jenv | 1 MB | 2 | switch Java per project (macOS/Linux) |
 | Go | 200 MB | 2 | official snap on Linux, Homebrew on macOS (distro apt Go is often a major behind) |
 | Bun | 40 MB | 2 | JS runtime and package manager |
@@ -423,6 +423,23 @@ Identity and the SSH key live here, not at the end, so you can clone on day one.
 | Rust | 700 MB | 3 | rustup |
 
 `uv` replaces `pyenv` for the normal case because it downloads a prebuilt Python in seconds. `pyenv` stays available for repositories pinned to something old.
+
+#### Pinning a version
+
+Python, Node and Java default to the latest stable/latest LTS. Pin one when a
+project needs a specific release:
+
+```sh
+devsetup --pin lang.python=3.12
+devsetup --pin lang.node=22
+devsetup --pin lang.java=21
+devsetup --pin lang.python=3.12,lang.node=22
+```
+
+Pins are saved in the state file and written to exported profiles. A normal
+interactive run also asks `Version [latest]:` for each selected runtime, so you
+can choose without remembering the flag. `--yes` uses the saved pin or the
+default. Pinning Java accepts a major (`21`, `25`, `27`) or `lts`.
 
 ### Phase 4 — Node.js and AI agents (~175 MB)
 
@@ -787,7 +804,7 @@ After the run:
 - [ ] `source ~/.zshrc` works with no errors
 - [ ] `node -v` → latest LTS (installed by fnm)
 - [ ] `python3 -V` → latest stable (installed by uv with `--default`)
-- [ ] `java -version` → 21 (if selected)
+- [ ] `java -version` → latest LTS (or your pinned major)
 - [ ] `git config --global user.email` returns your address
 - [ ] `gh auth status` shows you logged in
 - [ ] SSH key added to GitHub, `ssh -T git@github.com` greets you

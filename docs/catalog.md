@@ -80,7 +80,7 @@ names differ, and are generated from `lib/common.sh` and `devsetup.ps1`.
 | `lang.python` | Python (latest) | req | `uv python install` | `uv python install` | `uv python install` | `py:latest` | `py:latest` |
 | `lang.fnm` | fnm | req | `brew fnm` | `script` | `winget Schniz.fnm` | `cmd:fnm` | `cmd:fnm` |
 | `lang.node` | Node.js (latest LTS) | req | `fnm --lts` | `fnm --lts` | `fnm --lts` | `node:lts` | `node:lts` |
-| `lang.java21` | OpenJDK 21 | 2 | `brew openjdk@21` | `apt openjdk-21-jdk` | `winget EclipseAdoptium.Temurin.21.JDK` | `java21` | `java21` |
+| `lang.java` | OpenJDK (latest LTS) | 2 | `brew openjdk@25` | `apt openjdk-25-jdk` | `winget EclipseAdoptium.Temurin.25.JDK` | `java:lts` | `java:lts` |
 | `lang.jenv` | jenv | 2 | `brew jenv` | `git clone` | — | `cmd:jenv` | `na` |
 | `lang.go` | Go | 2 | `brew go` | `snap go` | `winget GoLang.Go` | `cmd:go` | `cmd:go` |
 | `lang.bun` | Bun | 2 | `brew bun` | `script` | `winget Oven-sh.Bun` | `cmd:bun` | `cmd:bun` |
@@ -120,7 +120,7 @@ names differ, and are generated from `lib/common.sh` and `devsetup.ps1`.
 
 | Capability | Name | Tier | macOS | Linux | Windows | Check (bash) | Check (Windows) |
 |---|---|---|---|---|---|---|---|
-| `data.libpq` | PostgreSQL client | 2 | `brew libpq` | `apt postgresql-client` | `winget PostgreSQL.PostgreSQL.17` | `app:/usr/bin/psql\|/opt/homebrew/opt/libpq/bin/psql\|/usr/local/opt/libpq/bin/psql` | `any:cmd:psql\|app:C:\Program Files\PostgreSQL\17\bin\psql.exe\|app:%LOCALAPPDATA%\Programs\PostgreSQL\17\bin\psql.exe` |
+| `data.libpq` | PostgreSQL client | 2 | `brew libpq` | `apt postgresql-client` | `winget PostgreSQL.PostgreSQL.18` | `app:/usr/bin/psql\|/opt/homebrew/opt/libpq/bin/psql\|/usr/local/opt/libpq/bin/psql` | `any:cmd:psql\|app:C:\Program Files\PostgreSQL\18\bin\psql.exe\|app:%LOCALAPPDATA%\Programs\PostgreSQL\18\bin\psql.exe` |
 | `data.rediscli` | redis-cli | 2 | `brew redis` | `apt redis-tools` | — | `cmd:redis-cli` | `na` |
 | `data.pgcli` | pgcli | 2 | `brew pgcli` | `apt pgcli` | `uv-tool` | `cmd:pgcli` | `cmd:pgcli` |
 | `data.mkcert` | mkcert | 2 | `brew mkcert` | `apt mkcert` | `winget FiloSottile.mkcert` | `cmd:mkcert` | `cmd:mkcert` |

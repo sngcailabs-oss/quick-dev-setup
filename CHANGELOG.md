@@ -15,6 +15,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `any:cmd:foo|app:C:\...`.
 - The generated catalog now documents the real Windows check expression next to
   the bash one.
+- `--pin cap=version` / `-Pin cap=version` to select a specific runtime, plus an
+  interactive `Version [latest]:` prompt. Pins are saved in state and profiles.
+- `lang.java` replaces `lang.java21`; Java now defaults to the latest LTS (25)
+  and can be pinned to 21, 17, 27, etc.
 
 ### Changed
 
@@ -22,7 +26,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   hardcoded version: `py:latest` resolves the latest stable CPython through
   `uv` and installs it with `--default`; `node:lts` resolves the latest Node.js
   LTS through `fnm`. Capability keys are now `lang.python` and `lang.node`;
-  old profile keys (`lang.python312`, `lang.node22`) are migrated on import.
+  old profile keys (`lang.python312`, `lang.node22`, `lang.java21`) are
+  migrated on import, keeping their old version as a pin.
+- Project checks now read `.python-version`, `requires-python`, `.nvmrc` and
+  `engines.node` instead of always asking for the latest runtime.
+- Update detection now handles Python patch releases and Node LTS releases, and
+  the Windows update screen now marks and preselects known updates.
+- `--revert-plan` only lists tools recorded as installed by devsetup once install
+  history exists; otherwise it warns that it cannot attribute older installs.
 
 ### Fixed
 
@@ -35,7 +46,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `fnm`, so a tool installed in one phase is visible to the next phase and to
   the post-install check.
 - Windows package IDs corrected for `tree` (built in), `DBeaver`, `lazydocker`,
-  `k9s`, `flyctl` and PostgreSQL 17; `pyenv-win` is explicitly manual because
+  `k9s`, `flyctl` and PostgreSQL 18; `pyenv-win` is explicitly manual because
   it has no maintained winget package.
 - GUI applications and database clients are detected by their real install
   paths instead of a non-existent command on `PATH` (`IntelliJ`, `Obsidian`,

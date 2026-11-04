@@ -185,7 +185,7 @@ forever and `--audit` will lie. Common forms:
 | `pkg:` | the package manager should report it |
 | `file:/path` or `app:/Applications/X.app` | it installs no binary on `PATH` |
 | `marker:~/.zshrc` | the item is "this block is present" |
-| `node:lts`, `py:latest`, `model:qwen2.5-coder` | managed runtimes |
+| `node:lts`, `py:latest`, `java:lts`, `model:qwen2.5-coder` | managed runtimes |
 | `never` | actions that cannot be probed (cleanup) |
 
 If the tool needs a check that does not exist, add a branch to `check_item`

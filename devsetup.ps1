@@ -33,7 +33,8 @@ param(
     [string]$Export,
     [string]$Import,
     [switch]$Help,
-    [string]$Items
+    [string]$Items,
+    [string[]]$Pin
 )
 
 $ErrorActionPreference = 'Continue'
@@ -55,6 +56,9 @@ $Script:Sel = @()
 $Script:Inst = @()
 $Script:ItemFilter = @()
 $Script:ItemFilterGiven = $false
+$Script:JavaDefaultLts = '25'
+$Script:Pins = @{}
+$Script:PinCli = @{}
 
 # -- Output helpers ----------------------------------------------------------
 # Everything written here is also appended to the run log, except in read-only
@@ -228,7 +232,7 @@ function Get-Catalog {
             Add-Item 'lang.python'       'Python (latest)'  60   'latest stable CPython, managed by uv'       'req' 'py:latest'
             Add-Item 'lang.fnm'          'fnm'              5    'fast Node version manager'                  'req' 'cmd:fnm'
             Add-Item 'lang.node'         'Node.js (latest LTS)' 70 'latest LTS runtime'                       'req' 'node:lts'
-            Add-Item 'lang.java21'       'OpenJDK 21'       300  'current Java LTS'                           2    'java21'
+            Add-Item 'lang.java'         'OpenJDK (latest LTS)' 300 'latest Java LTS, pin for 21/17/etc'       2    'java:lts'
             Add-Item 'lang.jenv'         'jenv'             1    'not needed: JAVA_HOME does this on Windows' 2    'na'
             Add-Item 'lang.go'           'Go'               200  'Go toolchain'                               2    'cmd:go'
             Add-Item 'lang.bun'          'Bun'              40   'fast JS runtime and package manager'        2    'cmd:bun'
@@ -259,7 +263,7 @@ function Get-Catalog {
             Add-Item 'ops.azure'         'Azure CLI'        400  'az from the terminal'                        3   'cmd:az'
         }
         6 {
-            Add-Item 'data.libpq'        'PostgreSQL 17'    400  'psql client and server'                      2   'any:cmd:psql|app:C:\Program Files\PostgreSQL\17\bin\psql.exe|app:%LOCALAPPDATA%\Programs\PostgreSQL\17\bin\psql.exe'
+            Add-Item 'data.libpq'        'PostgreSQL 18'    400  'psql client and server'                      2   'any:cmd:psql|app:C:\Program Files\PostgreSQL\18\bin\psql.exe|app:%LOCALAPPDATA%\Programs\PostgreSQL\18\bin\psql.exe'
             Add-Item 'data.rediscli'     'redis-cli'        10   'use the Redis container in the data stack'   2   'na'
             Add-Item 'data.pgcli'        'pgcli'            15   'psql with autocomplete'                      2   'cmd:pgcli'
             Add-Item 'data.mkcert'       'mkcert'           5    'trusted HTTPS on localhost'                  2   'cmd:mkcert'
@@ -331,7 +335,7 @@ $Script:WinMap = @{
     'lang.python'               = @('uv-py','latest')
     'lang.fnm'                  = @('winget','Schniz.fnm')
     'lang.node'                 = @('fnm-node','lts')
-    'lang.java21'               = @('winget','EclipseAdoptium.Temurin.21.JDK')
+    'lang.java'                 = @('winget','EclipseAdoptium.Temurin.25.JDK')
     'lang.go'                   = @('winget','GoLang.Go')
     'lang.bun'                  = @('winget','Oven-sh.Bun')
     'lang.pyenv'                = @('manual','Install pyenv-win from https://github.com/pyenv-win/pyenv-win')
@@ -354,7 +358,7 @@ $Script:WinMap = @{
     'ops.flyctl'                = @('winget','Fly-io.flyctl')
     'ops.gcloud'                = @('winget','Google.CloudSDK')
     'ops.azure'                 = @('winget','Microsoft.AzureCLI')
-    'data.libpq'                = @('winget','PostgreSQL.PostgreSQL.17')
+    'data.libpq'                = @('winget','PostgreSQL.PostgreSQL.18')
     'data.pgcli'                = @('uv-tool','pgcli')
     'data.mkcert'               = @('winget','FiloSottile.mkcert')
     'data.tableplus'            = @('winget','TablePlus.TablePlus')
@@ -378,8 +382,18 @@ $Script:WinMap = @{
 
 function Resolve-Capability {
     param($cap)
-    if ($Script:WinMap.ContainsKey($cap)) { return $Script:WinMap[$cap] }
-    return @('na','')
+    if (-not $Script:WinMap.ContainsKey($cap)) { return @('na','') }
+    $r = @($Script:WinMap[$cap])
+    $pin = Get-Pin $cap
+    switch ($cap) {
+        'lang.python' { if ($pin) { $r[1] = $pin } }
+        'lang.node'   { if ($pin) { $r[1] = $pin } }
+        'lang.java' {
+            $ver = if ($pin -and $pin -ne 'lts') { $pin } else { $Script:JavaDefaultLts }
+            $r = @('winget', "EclipseAdoptium.Temurin.$ver.JDK")
+        }
+    }
+    return $r
 }
 
 # -- Path refresh ------------------------------------------------------------
@@ -466,7 +480,8 @@ function Test-UvPythonInstalled {
     if (-not $Ver) { return $false }
     if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { return $false }
     $list = & uv python list --only-installed --managed-python 2>$null
-    return [bool]($list | Select-String -Pattern ("cpython-{0}\." -f [regex]::Escape($Ver)) -Quiet)
+    $pat = [regex]::Escape($Ver)
+    return [bool]($list | Select-String -Pattern "cpython-$pat([.-]|$)" -Quiet)
 }
 
 # The newest interpreter is only useful if `python` actually points at it.
@@ -489,12 +504,79 @@ function ConvertTo-CanonicalCapability {
     switch ($Cap) {
         'lang.python312' { return 'lang.python' }
         'lang.node22'    { return 'lang.node' }
+        'lang.java21'    { return 'lang.java' }
         default          { return $Cap }
     }
 }
 
+# -- Version pins ------------------------------------------------------------
+function Test-VersionedCapability {
+    param($Cap)
+    return ($Cap -in @('lang.python', 'lang.node', 'lang.java'))
+}
+
+function Get-PinDefault {
+    param($Cap)
+    switch ($Cap) {
+        'lang.python' { return 'latest' }
+        'lang.node'   { return 'lts' }
+        'lang.java'   { return 'lts' }
+        default       { return '' }
+    }
+}
+
+function Get-Pin {
+    param($Cap)
+    if ($Script:Pins.ContainsKey($Cap)) { return $Script:Pins[$Cap] }
+    $key = "PIN_$Cap"
+    if ($Script:State.ContainsKey($key)) { return $Script:State[$key] }
+    return ''
+}
+
+function Set-Pin {
+    param($Cap, $Ver)
+    $Script:Pins[$Cap] = $Ver
+    if (-not $Script:DryRun -and -not $Script:ReadOnly -and -not $Script:NoWrite) {
+        $Script:State["PIN_$Cap"] = $Ver
+        Save-State
+    }
+}
+
+function Set-CliPin {
+    param($Cap, $Ver)
+    $Script:PinCli[$Cap] = $Ver
+    Set-Pin $Cap $Ver
+}
+
+function Test-PinFromCli {
+    param($Cap)
+    return $Script:PinCli.ContainsKey($Cap)
+}
+
+function Load-Pins {
+    $Script:Pins = @{}
+    foreach ($k in $Script:State.Keys) {
+        if ($k -like 'PIN_*') { $Script:Pins[$k.Substring(4)] = $Script:State[$k] }
+    }
+}
+
+function Test-PinValue {
+    param($Cap, $Ver)
+    if (-not (Test-VersionedCapability $Cap)) {
+        Fail "$Cap does not accept a version pin (only lang.python, lang.node, lang.java)"
+        return $false
+    }
+    if (-not $Ver) { Fail "Version pin for $Cap is empty"; return $false }
+    if ($Ver -notmatch '^[A-Za-z0-9._/@:+-]+$') { Fail "Invalid version '$Ver' for $Cap"; return $false }
+    if ($Cap -eq 'lang.java' -and $Ver -ne 'lts' -and $Ver -notmatch '^\d+$') {
+        Fail "Java pin must be an LTS/GA major such as 21, 25 or 27 (or 'lts')"
+        return $false
+    }
+    return $true
+}
+
 function Test-Check {
-    param($Check, $Type, $Pkg)
+    param($Check, $Type, $Pkg, $Cap = '')
     $kind = $Check
     $arg = ''
     if ($Check -like '*:*') {
@@ -508,7 +590,7 @@ function Test-Check {
             # any:cmd:foo|app:C:\... lets a check accept either a PATH command
             # or a GUI application that installs no command at all.
             foreach ($part in ($arg -split '\|')) {
-                if (Test-Check $part.Trim() $Type $Pkg) { return $true }
+                if (Test-Check $part.Trim() $Type $Pkg $Cap) { return $true }
             }
             return $false
         }
@@ -525,19 +607,25 @@ function Test-Check {
         }
         'node'   {
             if (-not (Get-Command fnm -ErrorAction SilentlyContinue)) { return $false }
+            $want = $arg
+            if ($want -eq 'lts') {
+                $pin = Get-Pin $Cap
+                if ($pin) { $want = $pin }
+            }
             $list = & fnm list 2>$null
-            if ($arg -eq 'lts') { return [bool]($list | Select-String -Pattern 'lts-latest' -Quiet) }
-            return [bool]($list | Select-String -Pattern "v$arg" -Quiet)
+            if ($want -eq 'lts') { return [bool]($list | Select-String -Pattern 'lts-latest' -Quiet) }
+            $pat = [regex]::Escape($want)
+            return [bool]($list | Select-String -Pattern "v$pat([.][0-9]|\s|$)" -Quiet)
         }
         'py'     {
             if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { return $false }
-            if ($arg -eq 'latest') {
-                $want = Get-LatestPythonVersion
-                if (-not $want) { return $false }
-                return (Test-UvPythonDefault $want)
+            $want = $arg
+            if ($want -eq 'latest') {
+                $pin = Get-Pin $Cap
+                if ($pin) { $want = $pin } else { $want = Get-LatestPythonVersion }
             }
-            $list = & uv python list 2>$null
-            return [bool]($list | Select-String -Pattern ([regex]::Escape($arg)) -Quiet)
+            if (-not $want) { return $false }
+            return (Test-UvPythonDefault $want)
         }
         'model'  {
             if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) { return $false }
@@ -554,7 +642,15 @@ function Test-Check {
             }
             return $true
         }
-        'java21' { return ((Get-JavaMajor) -eq '21') }
+        'java'   {
+            $want = $arg
+            if ($want -eq 'lts') {
+                $pin = Get-Pin $Cap
+                if (-not $pin -or $pin -eq 'lts') { $pin = $Script:JavaDefaultLts }
+                $want = $pin
+            }
+            return ((Get-JavaMajor) -eq $want)
+        }
         default  { return $false }
     }
 }
@@ -1070,7 +1166,63 @@ function Test-UpdateCapable {
     }
 }
 
+function Get-LatestNodeLts {
+    if (-not (Get-Command fnm -ErrorAction SilentlyContinue)) { return $null }
+    $v = (& fnm list-remote --lts --latest 2>$null | Select-Object -Last 1)
+    return ("$v" -replace '^v', '').Trim()
+}
+
+function Get-FnmDefaultVersion {
+    if (-not (Get-Command fnm -ErrorAction SilentlyContinue)) { return '' }
+    $v = (& fnm default 2>$null | Out-String).Trim()
+    $v = ($v -replace '^v', '' -replace '.*->', '').Trim()
+    if ($v -notmatch '^\d') {
+        $v = (& fnm list 2>$null | Select-String -Pattern '\*\s+v([0-9.]+)' | Select-Object -First 1)
+        if ($v -and "$v" -match 'v([0-9.]+)') { $v = $Matches[1] } else { $v = '' }
+    }
+    return $v
+}
+
+function Get-UpdateState {
+    param($Type, $Pkg)
+    switch ($Type) {
+        'uv-py' {
+            if ($Pkg -ne 'latest') { return 2 }
+            $want = Get-LatestPythonVersion
+            if (-not $want) { return 2 }
+            if (Test-UvPythonInstalled $want) { return 0 }
+            return 1
+        }
+        'fnm-node' {
+            if ($Pkg -ne 'lts') { return 2 }
+            $want = Get-LatestNodeLts
+            $have = Get-FnmDefaultVersion
+            if ($want -and $have -and $want -ne $have) { return 1 }
+            return 0
+        }
+        'winget' {
+            if (-not $Script:WingetUpgradable) { return 2 }
+            if ($Script:WingetUpgradable -match [regex]::Escape($Pkg)) { return 1 }
+            return 0
+        }
+        'npm-g' {
+            if (-not $Script:NpmOutdated) { return 2 }
+            if ($Script:NpmOutdated -match [regex]::Escape($Pkg)) { return 1 }
+            return 0
+        }
+        default { return 2 }
+    }
+}
+
 function Build-UpdateList {
+    $Script:WingetUpgradable = ''
+    $Script:NpmOutdated = ''
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        try { $Script:WingetUpgradable = (& winget upgrade --include-unknown --accept-source-agreements 2>$null | Out-String) } catch { }
+    }
+    if (Get-Command npm -ErrorAction SilentlyContinue) {
+        try { $Script:NpmOutdated = (& npm outdated -g --parseable 2>$null | Out-String) } catch { }
+    }
     $list = New-Object System.Collections.ArrayList
     for ($p = 1; $p -le 10; $p++) {
         Get-Catalog $p | Out-Null
@@ -1078,13 +1230,15 @@ function Build-UpdateList {
             $r = Resolve-Capability $it.Capability
             if ($r[0] -eq 'na') { continue }
             if (-not (Test-UpdateCapable $r[0])) { continue }
-            if (-not (Test-Check $it.Check $r[0] $r[1])) { continue }
+            if (-not (Test-Check $it.Check $r[0] $r[1] $it.Capability)) { continue }
+            $state = Get-UpdateState $r[0] $r[1]
             [void]$list.Add([pscustomobject]@{
                 Capability = $it.Capability
                 Name       = $it.Name
                 Type       = $r[0]
                 Pkg        = $r[1]
-                Selected   = $false
+                State      = $state
+                Selected   = ($state -eq '1')
             })
         }
     }
@@ -1102,7 +1256,12 @@ function Show-UpdateList {
     for ($i = 0; $i -lt $items.Count; $i++) {
         $box = if ($items[$i].Selected) { '[x] ' } else { '[ ] ' }
         $colour = if ($items[$i].Selected) { 'Cyan' } else { 'DarkGray' }
-        Write-Host ('  {0,2} {1} {2,-28} installed' -f ($i + 1), $box, $items[$i].Name) -ForegroundColor $colour
+        $status = switch ("$($items[$i].State)") {
+            '1'     { 'update available' }
+            '0'     { 'up to date' }
+            default { 'installed' }
+        }
+        Write-Host ('  {0,2} {1} {2,-28} {3}' -f ($i + 1), $box, $items[$i].Name, $status) -ForegroundColor $colour
     }
     Write-Host ''
     Show-Keys 'update'
@@ -1135,8 +1294,10 @@ function Update-Capability {
             Fail "could not update $($item.Name)"; return $false
         }
         'uv-py' {
-            $ver = if ($item.Pkg -eq 'latest') { Get-LatestPythonVersion } else { $item.Pkg }
+            $latest = $item.Pkg -eq 'latest'
+            $ver = if ($latest) { Get-LatestPythonVersion } else { $item.Pkg }
             if (-not $ver) { Fail 'could not resolve the latest Python version'; return $false }
+            if ($latest) { & uv python upgrade $ver 2>$null | Out-Null }
             & uv python install --default $ver | Out-Null
             if ($LASTEXITCODE -eq 0) {
                 $Script:State["TAG_$($item.Capability)"] = $ver
@@ -1271,8 +1432,10 @@ function Show-Phase {
         $tierLabel = if ($it.Tier -eq 'req') { 'REQUIRED' } else { '' }
         $size = Get-HumanMB $it.SizeMB
         $suffix = if ($type -eq 'na') { '  (not on Windows)' } else { '' }
+        $pin = Get-Pin $it.Capability
+        $shownName = if ($pin) { "$($it.Name) [$pin]" } else { $it.Name }
 
-        Write-Host ('  {0,2} {1} {2,-28} {3,-9} {4,8}  {5}{6}' -f $idx, $box, $it.Name, $tierLabel, $size, $it.Description, $suffix) -ForegroundColor $colour
+        Write-Host ('  {0,2} {1} {2,-28} {3,-9} {4,8}  {5}{6}' -f $idx, $box, $shownName, $tierLabel, $size, $it.Description, $suffix) -ForegroundColor $colour
     }
 
     Write-Host ''
@@ -1303,6 +1466,24 @@ function Set-All {
         if ($Script:Inst[$i] -ne 0) { continue }
         if ($Script:ItemFilterGiven -and -not ($Script:ItemFilter -contains $Script:Cat[$i].Capability)) { continue }
         $Script:Sel[$i] = $want
+    }
+}
+
+function Ensure-PhaseDeps {
+    $wantPython = $false
+    $wantNode = $false
+    for ($i = 0; $i -lt $Script:Cat.Count; $i++) {
+        if ($Script:Sel[$i] -ne 1) { continue }
+        switch ($Script:Cat[$i].Capability) {
+            'lang.python' { $wantPython = $true }
+            'lang.node'   { $wantNode = $true }
+        }
+    }
+    for ($i = 0; $i -lt $Script:Cat.Count; $i++) {
+        if ($Script:Inst[$i] -ne 0) { continue }
+        $cap = $Script:Cat[$i].Capability
+        if ($wantPython -and $cap -eq 'lang.uv') { $Script:Sel[$i] = 1 }
+        if ($wantNode -and $cap -eq 'lang.fnm') { $Script:Sel[$i] = 1 }
     }
 }
 
@@ -1338,7 +1519,7 @@ function Invoke-Phase {
             $Script:Sel += 0
             $Script:DefaultSel += 0
         }
-        elseif (Test-Check $it.Check $type $pkg) {
+        elseif (Test-Check $it.Check $type $pkg $it.Capability) {
             $Script:Inst += 1
             $Script:Sel += 0
             $Script:DefaultSel += 0
@@ -1359,6 +1540,7 @@ function Invoke-Phase {
     $count = 0
     $total = 0
     while ($true) {
+        Ensure-PhaseDeps
         if (-not $Script:AssumeYes) {
             Show-Phase $p
             $answer = Read-Host '  >'
@@ -1447,6 +1629,20 @@ function Invoke-Phase {
     }
 
     if (-not $Script:AssumeYes) {
+        for ($i = 0; $i -lt $Script:Cat.Count; $i++) {
+            if ($Script:Inst[$i] -ne 0 -or $Script:Sel[$i] -ne 1) { continue }
+            $it = $Script:Cat[$i]
+            if (-not (Test-VersionedCapability $it.Capability)) { continue }
+            if (Test-PinFromCli $it.Capability) { continue }
+            $cur = Get-Pin $it.Capability
+            if (-not $cur) { $cur = Get-PinDefault $it.Capability }
+            Write-Host ''
+            Write-Host "  $($it.Name)" -ForegroundColor White
+            $v = Read-Host "  Version [$cur]"
+            if ([string]::IsNullOrWhiteSpace($v)) { $v = $cur }
+            if (Test-PinValue $it.Capability $v) { Set-Pin $it.Capability $v }
+            else { Warn "Keeping $cur for $($it.Capability)" }
+        }
         $go = Read-Host ("  Install {0} item(s), about {1}? [Y/n]" -f $count, (Get-HumanMB $total))
         if ($go -and $go -notmatch '^[Yy]') {
             Info 'Skipped.'
@@ -1475,10 +1671,14 @@ function Invoke-Phase {
                 }
                 if ($r[0] -ne 'na' -and $r[0] -ne 'manual' -and $it.Check -ne 'never' -and $it.Check -ne 'na') {
                     Update-SessionPath
-                    if (-not (Test-Check $it.Check $r[0] $r[1])) {
+                    if (-not (Test-Check $it.Check $r[0] $r[1] $it.Capability)) {
                         Warn "$($it.Name) reported success, but the check still fails"
                         $failed = $true
                         $Script:Failures += "$($it.Capability) (installed but not detected)"
+                    }
+                    else {
+                        $Script:State["INSTALLED_$($it.Capability)"] = '1'
+                        Save-State
                     }
                 }
             }
@@ -1635,7 +1835,7 @@ function Invoke-Audit {
                 $na++
                 Write-Host ("       -- {0,-28} not on this OS" -f $it.Name) -ForegroundColor DarkGray
             }
-            elseif (Test-Check $it.Check $r[0] $r[1]) {
+            elseif (Test-Check $it.Check $r[0] $r[1] $it.Capability) {
                 $ok++
                 Write-Host ("       ok {0,-28} installed" -f $it.Name) -ForegroundColor Green
             }
@@ -1672,7 +1872,7 @@ function Invoke-Health {
             if ($r[0] -eq 'na' -or $it.Check -eq 'na' -or $it.Check -eq 'never') { continue }
             if (Test-Skipped $p $it.Capability) { continue }
             $total++
-            if (Test-Check $it.Check $r[0] $r[1]) { $ok++ }
+            if (Test-Check $it.Check $r[0] $r[1] $it.Capability) { $ok++ }
         }
         $grandOk += $ok; $grandTotal += $total
         if ($total -eq 0) { continue }
@@ -1696,7 +1896,7 @@ function Invoke-Verify {
             if (Test-Skipped $p $it.Capability) { continue }
             # Out of scope for the current preset means "not yet", not "missing".
             if (-not (Test-TierIncluded $it.Tier)) { continue }
-            if (-not (Test-Check $it.Check $r[0] $r[1])) { $stale = $true; break }
+            if (-not (Test-Check $it.Check $r[0] $r[1] $it.Capability)) { $stale = $true; break }
         }
         if ($stale) {
             Set-PhaseStatus $p 'PENDING'
@@ -1720,7 +1920,7 @@ function Invoke-Export {
         "# preset`t$($Script:PresetName)",
         "# created`t$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')",
         "# ver`t$($Script:Version)",
-        'capability`tselected'
+        'capability`tselected`tversion'
     )
     for ($p = 1; $p -le 10; $p++) {
         Get-Catalog $p | Out-Null
@@ -1728,10 +1928,11 @@ function Invoke-Export {
             $r = Resolve-Capability $it.Capability
             $v = '0'
             if ($r[0] -eq 'na' -or $it.Check -eq 'na') { $v = '0' }
-            elseif (Test-Check $it.Check $r[0] $r[1]) { $v = '1' }
+            elseif (Test-Check $it.Check $r[0] $r[1] $it.Capability) { $v = '1' }
             elseif (Test-Skipped $p $it.Capability) { $v = '0' }
             elseif (Test-TierIncluded $it.Tier) { $v = '1' }
-            $lines += "$($it.Capability)`t$v"
+            $pin = Get-Pin $it.Capability
+            $lines += "$($it.Capability)`t$v`t$pin"
         }
     }
     Write-TextFile $Path $lines
@@ -1748,9 +1949,13 @@ function Invoke-ImportProfile {
         $line = $line.TrimStart([char]0xFEFF)
         if ($line -match '^capability') { continue }
         if ($line -match '^#') { continue }
-        if ($line -match '^([^\t]+)\t([01])$') {
+        if ($line -match '^([^\t]+)\t([01])(?:\t(.*))?$') {
             $cap = ConvertTo-CanonicalCapability $Matches[1]
             $Script:Overrides[$cap] = [int]$Matches[2]
+            if ($Matches.Count -gt 3 -and $Matches[3]) {
+                $ver = $Matches[3].Trim()
+                if (Test-PinValue $cap $ver) { Set-Pin $cap $ver }
+            }
             $count++
         }
     }
@@ -1769,29 +1974,48 @@ function Invoke-ProjectCheck {
     Rule
 
     $need = @()
+    $nodePinned = ''
+    $nodeEngines = ''
+    $pyPinned = ''
+    $pyRequires = ''
     $nvmrc = Join-Path $Dir '.nvmrc'
     if (Test-Path $nvmrc) {
-        $pinned = (Get-Content $nvmrc -ErrorAction SilentlyContinue | Select-Object -First 1).Trim()
-        Step "Node pinned to $pinned by .nvmrc"
-        $need += 'lang.node'
+        $nodePinned = (Get-Content $nvmrc -ErrorAction SilentlyContinue | Select-Object -First 1).Trim() -replace '^v', ''
+        Step "Node pinned to $nodePinned by .nvmrc"
     }
     $pkgFile = Join-Path $Dir 'package.json'
     if (Test-Path $pkgFile) {
         Step 'Node project detected (package.json)'
-        $need += 'lang.node'
+        $need += 'lang.fnm'
+        if (-not $nodePinned) { $need += 'lang.node' }
         $pkgText = Get-Content $pkgFile -Raw -ErrorAction SilentlyContinue
+        try {
+            $pkgJson = $pkgText | ConvertFrom-Json
+            if ($pkgJson.engines.node) { $nodeEngines = "$($pkgJson.engines.node)" }
+        } catch { }
         if ($pkgText -match '"pnpm"') { $need += 'js.pnpm' }
         if ($pkgText -match '"typescript"') { $need += 'js.typescript' }
     }
-    if (Test-Path (Join-Path $Dir 'pyproject.toml')) { Step 'Python project detected (pyproject.toml)'; $need += @('lang.uv','lang.python') }
-    if (Test-Path (Join-Path $Dir '.python-version')) { Step 'Python version pinned'; $need += 'lang.python' }
+    $pyVersionFile = Join-Path $Dir '.python-version'
+    if (Test-Path $pyVersionFile) {
+        $pyPinned = (Get-Content $pyVersionFile -ErrorAction SilentlyContinue | Select-Object -First 1).Trim()
+        Step "Python pinned to $pyPinned by .python-version"
+    }
+    $pyproject = Join-Path $Dir 'pyproject.toml'
+    if (Test-Path $pyproject) {
+        Step 'Python project detected (pyproject.toml)'
+        $need += 'lang.uv'
+        if (-not $pyPinned) { $need += 'lang.python' }
+        $pyText = Get-Content $pyproject -Raw -ErrorAction SilentlyContinue
+        if ($pyText -match 'requires-python\s*=\s*"([^"]+)"') { $pyRequires = $Matches[1] }
+    }
     if (Test-Path (Join-Path $Dir 'Dockerfile')) { Step 'Dockerfile found'; $need += 'ops.docker' }
     if ((Test-Path (Join-Path $Dir 'docker-compose.yml')) -or (Test-Path (Join-Path $Dir 'compose.yaml'))) { Step 'Docker Compose file found'; $need += 'ops.docker' }
     if (Test-Path (Join-Path $Dir '.git')) { Step 'Git repository'; $need += @('git.core','git.gh') }
 
     Write-Host ''
-    if ($need.Count -eq 0) {
-        Info 'Nothing recognised. This check knows package.json, pyproject.toml, .nvmrc, Dockerfile and compose files.'
+    if ($need.Count -eq 0 -and -not $nodePinned -and -not $nodeEngines -and -not $pyPinned -and -not $pyRequires) {
+        Info 'Nothing recognised. This check knows package.json, pyproject.toml, .nvmrc, .python-version, Dockerfile and compose files.'
         return
     }
 
@@ -1803,12 +2027,66 @@ function Invoke-ProjectCheck {
             $it = $Script:Cat | Where-Object { $_.Capability -eq $cap } | Select-Object -First 1
             if ($it) {
                 $r = Resolve-Capability $cap
-                if ($r[0] -ne 'na') { $found = Test-Check $it.Check $r[0] $r[1] }
+                if ($r[0] -ne 'na') { $found = Test-Check $it.Check $r[0] $r[1] $it.Capability }
                 break
             }
         }
         if ($found) { Write-Host "  ok $cap" -ForegroundColor Green }
         else { Write-Host "  .. $cap  missing" -ForegroundColor Yellow; $missing++ }
+    }
+
+    if ($nodePinned) {
+        $nodeList = if (Get-Command fnm -ErrorAction SilentlyContinue) { & fnm list 2>$null } else { @() }
+        $pat = [regex]::Escape($nodePinned)
+        if ($nodeList | Select-String -Pattern "v$pat([.][0-9]|\s|$)" -Quiet) {
+            Write-Host "  ok Node $nodePinned (from .nvmrc)" -ForegroundColor Green
+        }
+        else {
+            Write-Host "  .. Node $nodePinned (from .nvmrc)  missing" -ForegroundColor Yellow
+            Step "Install it with: fnm install $nodePinned"
+            $missing++
+        }
+    }
+    if ($nodeEngines) {
+        Step "Node engines.node: $nodeEngines"
+        $pat = ([regex]::Match($nodeEngines, '\d+(\.\d+)*')).Value
+        $nodeList = if (Get-Command fnm -ErrorAction SilentlyContinue) { & fnm list 2>$null } else { @() }
+        if ($pat -and ($nodeList | Select-String -Pattern ("v" + [regex]::Escape($pat) + "([.][0-9]|\s|$)") -Quiet)) {
+            Write-Host "  ok Node $pat (from engines.node)" -ForegroundColor Green
+        }
+        elseif ($pat) {
+            Write-Host "  .. Node $pat (from engines.node)  missing" -ForegroundColor Yellow
+            Step "Install it with: fnm install $pat"
+            $missing++
+        }
+    }
+    if ($pyPinned) {
+        $found = $false
+        if (Get-Command uv -ErrorAction SilentlyContinue) {
+            & uv python find $pyPinned 2>$null | Out-Null
+            $found = ($LASTEXITCODE -eq 0)
+        }
+        if ($found) { Write-Host "  ok Python $pyPinned (from .python-version)" -ForegroundColor Green }
+        else {
+            Write-Host "  .. Python $pyPinned (from .python-version)  missing" -ForegroundColor Yellow
+            Step "Install it with: uv python install $pyPinned"
+            $missing++
+        }
+    }
+    if ($pyRequires) {
+        Step "Python requires-python: $pyRequires"
+        $pat = ([regex]::Match($pyRequires, '3\.\d+')).Value
+        $found = $false
+        if ($pat -and (Get-Command uv -ErrorAction SilentlyContinue)) {
+            & uv python find $pat 2>$null | Out-Null
+            $found = ($LASTEXITCODE -eq 0)
+        }
+        if ($pat -and $found) { Write-Host "  ok Python $pat (from requires-python)" -ForegroundColor Green }
+        elseif ($pat) {
+            Write-Host "  .. Python $pat (from requires-python)  missing" -ForegroundColor Yellow
+            Step "Install it with: uv python install $pat"
+            $missing++
+        }
     }
 
     Write-Host ''
@@ -1965,6 +2243,7 @@ USAGE
   devsetup.ps1 -Preset starter       starter | standard | full | ai | custom
   devsetup.ps1 -Phase 3              run just one phase (0-10)
   devsetup.ps1 -Items a,b            only these capability keys
+  devsetup.ps1 -Pin cap=version      pin a runtime (lang.python=3.12, lang.node=22, lang.java=21)
   devsetup.ps1 -Audit                what is installed, what is missing
   devsetup.ps1 -Update               update installed tools, pick which ones
   devsetup.ps1 -Project <dir>        what does this repo need
@@ -2001,8 +2280,24 @@ $Script:ReadOnly = [bool]($Help -or $Audit -or $Status -or $DryRun -or
     $PSBoundParameters.ContainsKey('Project') -or $PSBoundParameters.ContainsKey('Export'))
 
 Initialize-State
+Load-Pins
 # The registry may know about tools installed after this shell started.
 Update-SessionPath
+
+if ($Pin) {
+    foreach ($entry in $Pin) {
+        foreach ($tok in ($entry -split '[,\s]+' | Where-Object { $_ })) {
+            if ($tok -notmatch '^([^=]+)=(.+)$') {
+                Fail "--Pin needs cap=version (e.g. lang.python=3.12): $tok"
+                exit 1
+            }
+            $cap = ConvertTo-CanonicalCapability $Matches[1]
+            $ver = $Matches[2]
+            if (-not (Test-PinValue $cap $ver)) { exit 1 }
+            Set-CliPin $cap $ver
+        }
+    }
+}
 
 # Restore the preset from the last run.
 if (-not $Preset -and $Script:State['PRESET']) {

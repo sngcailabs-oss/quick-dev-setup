@@ -78,8 +78,10 @@ platform_bootstrap_path() {
     elif [[ -x /usr/local/bin/brew ]]; then
         eval "$(/usr/local/bin/brew shellenv)"
     fi
-    local keg
-    for keg in /opt/homebrew/opt/openjdk@21/bin /usr/local/opt/openjdk@21/bin \
+    local keg jver
+    jver=$(java_runtime_major)
+    for keg in "/opt/homebrew/opt/openjdk@${jver}/bin" "/usr/local/opt/openjdk@${jver}/bin" \
+               /opt/homebrew/opt/openjdk/bin /usr/local/opt/openjdk/bin \
                /opt/homebrew/opt/libpq/bin /usr/local/opt/libpq/bin; do
         if [[ -d "$keg" ]]; then PATH="$keg:$PATH"; fi
     done
@@ -287,13 +289,16 @@ platform_preflight() {
 
 # ── Shell profile block ─────────────────────────────────────────────────────
 platform_shell_block() {
-    cat <<'BLOCK'
+    local jver
+    jver=$(java_runtime_major)
+    cat <<'BLOCK' | sed "s/__JAVA_MAJOR__/${jver}/g"
 eval "$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv 2>/dev/null)"
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.bun/bin:$HOME/go/bin:$HOME/.jenv/bin:$PATH"
 export GOPATH="$HOME/go"
 
 # Homebrew keg-only tools that are not linked on purpose
-for _keg in /opt/homebrew/opt/openjdk@21/bin /usr/local/opt/openjdk@21/bin \
+for _keg in /opt/homebrew/opt/openjdk@__JAVA_MAJOR__/bin /usr/local/opt/openjdk@__JAVA_MAJOR__/bin \
+            /opt/homebrew/opt/openjdk/bin /usr/local/opt/openjdk/bin \
             /opt/homebrew/opt/libpq/bin /usr/local/opt/libpq/bin; do
   [ -d "$_keg" ] && PATH="$_keg:$PATH"
 done
@@ -414,16 +419,16 @@ platform_brewfile() {
 platform_post_install() {
     local cap="$1" prefix jhome
     case "$cap" in
-        lang.java21)
+        lang.java)
             # Refresh PATH so the post-install check can find the keg-only JDK.
             platform_bootstrap_path
             prefix=$(brew --prefix 2>/dev/null || true)
-            jhome="$prefix/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
+            jhome="$prefix/opt/openjdk@$(java_runtime_major)/libexec/openjdk.jdk/Contents/Home"
             if [[ -d "$jhome" ]] && has_cmd jenv; then
                 jenv add "$jhome" >/dev/null 2>&1 || true
-                log_success "Registered OpenJDK 21 with jenv"
+                log_success "Registered OpenJDK $(java_runtime_major) with jenv"
             elif [[ -d "$jhome" ]]; then
-                step "OpenJDK 21 is keg-only; its bin directory is added to PATH by the shell block"
+                step "OpenJDK $(java_runtime_major) is keg-only; its bin directory is added to PATH by the shell block"
             fi
             ;;
         git.lfs)
