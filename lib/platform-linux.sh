@@ -64,9 +64,9 @@ platform_pkg_installed() {
 
 # ── Installers ──────────────────────────────────────────────────────────────
 install_apt() {
-    local pkg="$1" name="$2"
+    local pkg="$1" name="$2" force="${3:-0}"
     if pkg_installed apt "$pkg"; then log_info "$name already installed"; return 0; fi
-    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] sudo apt-get install -y $pkg"; return 0; fi
+    if [[ "$DRY_RUN" == "1" && "$force" != "1" ]]; then info "[dry-run] sudo apt-get install -y $pkg"; return 0; fi
     info "Installing $name..."
     if DEBIAN_FRONTEND=noninteractive run_sudo apt-get install -y "$pkg"; then
         log_success "$name installed"; return 0
@@ -76,9 +76,9 @@ install_apt() {
 }
 
 install_snap() {
-    local pkg="$1" name="$2" extra="${3:-}"
+    local pkg="$1" name="$2" extra="${3:-}" force="${4:-0}"
     if pkg_installed snap "$pkg"; then log_info "$name already installed"; return 0; fi
-    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] sudo snap install $pkg $extra"; return 0; fi
+    if [[ "$DRY_RUN" == "1" && "$force" != "1" ]]; then info "[dry-run] sudo snap install $pkg $extra"; return 0; fi
     info "Installing $name..."
     # shellcheck disable=SC2086
     if run_sudo snap install "$pkg" $extra; then

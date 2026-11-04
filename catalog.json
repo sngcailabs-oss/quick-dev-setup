@@ -750,7 +750,7 @@
             "linux": {
               "type": "git-clone",
               "package": "https://github.com/jenv/jenv.git",
-              "extra": "/Users/example/.jenv"
+              "extra": "~/.jenv"
             },
             "windows": {
               "type": "na"

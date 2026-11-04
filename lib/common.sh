@@ -20,7 +20,11 @@
 #      installed, and is never reinstalled.
 #
 #   4. Nothing is destroyed. Dotfiles are edited only inside marked blocks,
-#      with a timestamped backup first. --dry-run touches nothing at all.
+#      with a timestamped backup first. --dry-run changes no state, installs
+#      no catalog item and writes no profile. The single exception is the jq
+#      bootstrap: if a reader is missing, jq is installed when the package
+#      manager already exists. Read-only and dry-run modes never start a
+#      system setup; they fall back to python3 instead.
 #
 #   5. The UI is a numeric checklist, not a raw-mode TUI. That is deliberate:
 #      identical interaction on macOS zsh, Linux bash, over SSH and in
@@ -196,70 +200,182 @@ PHASE_TITLE=()
 PHASE_OUTCOME=()
 
 require_jq() {
-    if has_cmd jq; then return 0; fi
-    error "jq is required to read catalog.json."
+    if [[ "${DEVSETUP_NO_JQ:-0}" != "1" ]] && has_cmd jq; then return 0; fi
+    error "jq is required for this catalog operation."
     step "Install it first: brew install jq (macOS) or sudo apt-get install jq (Linux)."
     return 1
 }
 
-ensure_jq() {
-    has_cmd jq && return 0
-    if [[ "$DRY_RUN" == "1" || "$READ_ONLY" == "1" ]]; then
-        require_jq || exit 3
+# Read-only modes fall back to Python when jq is absent, but the startup
+# bootstrap below still tries to install jq first. Python 3 remains a
+# best-effort fallback for hosts where the install cannot complete.
+catalog_reader() {
+    if [[ "${DEVSETUP_NO_JQ:-0}" != "1" ]] && has_cmd jq; then
+        printf 'jq'
+    elif has_cmd python3; then
+        printf 'python3'
     fi
-    info "Installing jq (required for catalog.json)..."
+}
+
+require_catalog_reader() {
+    if [[ -n "$(catalog_reader)" ]]; then return 0; fi
+    error "A JSON reader is required to read catalog.json."
+    step "Install jq (brew install jq / sudo apt-get install jq) or python3."
+    return 1
+}
+
+jq_bootstrap_skipped() {
+    [[ "${DEVSETUP_NO_JQ:-0}" == "1" || "${DEVSETUP_SKIP_JQ_INSTALL:-0}" == "1" ]]
+}
+
+# Install jq through the platform package manager. The force flag bypasses the
+# dry-run guard: the bootstrap is a prerequisite, not part of the plan, so a
+# rehearsal still needs a real reader before it can read the catalog.
+install_jq() {
     case "$OS" in
         macos)
-            if ! has_cmd brew; then run_preflight; fi
-            install_brew jq "jq" || { require_jq || exit 3; }
+            if ! has_cmd brew; then
+                # Homebrew is the only supported backend here. A real install
+                # may run Phase 0 to get it, but a read-only command or a
+                # rehearsal must not start a system setup just to read the
+                # catalog; fall back to Python instead.
+                if [[ "$DRY_RUN" == "1" || "$READ_ONLY" == "1" ]]; then return 1; fi
+                run_preflight || return 1
+                bootstrap_path
+            fi
+            has_cmd brew || return 1
+            install_brew jq "jq" 1
             ;;
         linux|wsl)
             if has_cmd apt-get; then
-                install_apt jq "jq" || { require_jq || exit 3; }
+                # A fresh image may have no package lists yet.
+                if ! install_apt jq "jq" 1; then
+                    DEBIAN_FRONTEND=noninteractive run_sudo apt-get update >/dev/null 2>&1 || true
+                    install_apt jq "jq" 1
+                fi
             elif has_cmd snap; then
-                install_snap jq "jq" || { require_jq || exit 3; }
+                install_snap jq "jq" "" 1
             else
-                require_jq || exit 3
+                return 1
             fi
             ;;
         *)
-            require_jq || exit 3
+            return 1
             ;;
     esac
-    bootstrap_path
-    require_jq || exit 3
+}
+
+# jq is the first runtime dependency: install it before the first catalog read
+# on every OS, including read-only and dry-run invocations. If the install
+# cannot complete, Python 3 still reads the catalog; only a host with neither
+# reader stops.
+ensure_jq() {
+    if has_cmd jq; then return 0; fi
+    if jq_bootstrap_skipped; then
+        if has_cmd python3; then return 0; fi
+        require_jq || return 1
+    fi
+    info "jq is required to read catalog.json. Installing it first..."
+    if install_jq; then
+        bootstrap_path
+        if has_cmd jq; then
+            success "jq installed."
+            return 0
+        fi
+    fi
+    if has_cmd python3; then
+        warn "Could not install jq automatically; continuing with the python3 fallback."
+        return 0
+    fi
+    error "Could not install jq automatically and python3 is not available."
+    step "Install it yourself: brew install jq (macOS) or sudo apt-get install jq (Linux)."
+    return 1
+}
+
+catalog_python_rows() {
+    python3 - "$CATALOG_FILE" "$1" <<'PY'
+import json
+import sys
+
+path, mode = sys.argv[1], sys.argv[2]
+with open(path, encoding='utf-8') as fh:
+    data = json.load(fh)
+if data.get('version') != 1 or not isinstance(data.get('phases'), list):
+    raise SystemExit(1)
+
+
+def clean(value):
+    return str(value if value is not None else '').replace('\t', ' ').replace('\n', ' ')
+
+
+def install(phase_item, os_name, field):
+    return (phase_item.get('install', {}).get(os_name, {}) or {}).get(field, '')
+
+
+if mode == 'phases':
+    for phase in data['phases']:
+        print('\t'.join(clean(x) for x in (phase.get('id'), phase.get('title'), phase.get('outcome'))))
+else:
+    for phase in data['phases']:
+        for item in phase.get('items', []):
+            version = item.get('version', {}) or {}
+            print('\t'.join(clean(x) for x in (
+                phase.get('id'), item.get('capability'), item.get('name'),
+                item.get('size_mb'), item.get('description'), item.get('tier'),
+                item.get('check'), item.get('check_windows') or item.get('check'),
+                install(item, 'macos', 'type') or 'na', install(item, 'macos', 'package'), install(item, 'macos', 'extra'),
+                install(item, 'linux', 'type') or 'na', install(item, 'linux', 'package'), install(item, 'linux', 'extra'),
+                install(item, 'windows', 'type') or 'na', install(item, 'windows', 'package'), install(item, 'windows', 'extra'),
+                version.get('default', ''), version.get('latest', ''), version.get('lts', ''),
+                version.get('stable', ''), 'true' if version.get('pin') else 'false', version.get('source', ''),
+                item.get('post_install', ''),
+            )))
+PY
 }
 
 load_catalog_data() {
-    require_jq || return 1
+    local reader
+    require_catalog_reader || return 1
     if [[ ! -f "$CATALOG_FILE" ]]; then
         error "catalog.json not found: $CATALOG_FILE"
         return 1
     fi
-    if ! jq -e '.version == 1 and (.phases | type == "array")' "$CATALOG_FILE" >/dev/null 2>&1; then
-        error "catalog.json is not valid (version 1 expected)"
-        return 1
+    reader=$(catalog_reader)
+    if [[ "$reader" == "jq" ]]; then
+        if ! jq -e '.version == 1 and (.phases | type == "array")' "$CATALOG_FILE" >/dev/null 2>&1; then
+            error "catalog.json is not valid (version 1 expected)"
+            return 1
+        fi
+        CATALOG_TSV=$(jq -r '
+            .phases[] as $p
+            | $p.items[]
+            | [
+                $p.id, .capability, .name, (.size_mb|tostring), .description, .tier,
+                .check, (.check_windows // .check),
+                (.install.macos.type // "na"), (.install.macos.package // ""), (.install.macos.extra // ""),
+                (.install.linux.type // "na"), (.install.linux.package // ""), (.install.linux.extra // ""),
+                (.install.windows.type // "na"), (.install.windows.package // ""), (.install.windows.extra // ""),
+                (.version.default // ""), (.version.latest // ""), (.version.lts // ""),
+                (.version.stable // ""), ((.version.pin // false)|tostring), (.version.source // ""),
+                (.post_install // "")
+              ]
+            | @tsv
+        ' "$CATALOG_FILE")
+    else
+        if ! CATALOG_TSV=$(catalog_python_rows items); then
+            error "catalog.json is not valid (version 1 expected)"
+            return 1
+        fi
     fi
-    CATALOG_TSV=$(jq -r '
-        .phases[] as $p
-        | $p.items[]
-        | [
-            $p.id, .capability, .name, (.size_mb|tostring), .description, .tier,
-            .check, (.check_windows // .check),
-            (.install.macos.type // "na"), (.install.macos.package // ""), (.install.macos.extra // ""),
-            (.install.linux.type // "na"), (.install.linux.package // ""), (.install.linux.extra // ""),
-            (.install.windows.type // "na"), (.install.windows.package // ""), (.install.windows.extra // ""),
-            (.version.default // ""), (.version.latest // ""), (.version.lts // ""),
-            (.version.stable // ""), ((.version.pin // false)|tostring), (.version.source // ""),
-            (.post_install // "")
-          ]
-        | @tsv
-    ' "$CATALOG_FILE")
     PHASE_TITLE=(); PHASE_OUTCOME=()
     while IFS=$'\t' read -r id title outcome; do
         PHASE_TITLE[id]="$title"
         PHASE_OUTCOME[id]="$outcome"
-    done < <(jq -r '.phases[] | [.id, .title, .outcome] | @tsv' "$CATALOG_FILE")
+    done < <(if [[ "$reader" == "jq" ]]; then
+        jq -r '.phases[] | [.id, .title, .outcome] | @tsv' "$CATALOG_FILE"
+    else
+        catalog_python_rows phases
+    fi)
 }
 
 catalog_row() {
@@ -279,7 +395,10 @@ load_catalog() {
     done < <(catalog_phase_rows "$phase")
 }
 
-phase_title() { printf '%s' "${PHASE_TITLE[$1]:-}"; }
+phase_title() {
+    if [[ "$1" == "0" ]]; then printf 'Ready to install'; return; fi
+    printf '%s' "${PHASE_TITLE[$1]:-}"
+}
 phase_outcome() { printf '%s' "${PHASE_OUTCOME[$1]:-}"; }
 
 # Catalog row fields (0-based indices):
@@ -874,6 +993,7 @@ install_script_tag() {
 
 install_git_clone() {
     local url="$1" name="$2" dest="${3:-}"
+    if [[ -n "$dest" ]]; then dest=$(expand_tilde "$dest"); fi
     if [[ -d "$dest" ]]; then log_info "$name already installed"; return 0; fi
     if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] git clone $url $dest"; return 0; fi
     info "Installing $name..."
@@ -1486,7 +1606,11 @@ print_keys() {
         printf '  %s\n' "${DIM}? = help   ·   q = quit without changing anything${NC}"
     else
         printf '  %s\n' "${DIM}all = everything   ·   none = nothing   ·   enter = install the ticked ones${NC}"
-        printf '  %s\n' "${DIM}skip = skip this phase   ·   ? = help   ·   q = save and quit${NC}"
+        if [[ "$DRY_RUN" == "1" ]]; then
+            printf '  %s\n' "${DIM}skip = skip this phase   ·   ? = help   ·   q = quit without saving${NC}"
+        else
+            printf '  %s\n' "${DIM}skip = skip this phase   ·   ? = help   ·   q = save and quit${NC}"
+        fi
     fi
     printf '\n'
 }
@@ -1678,7 +1802,11 @@ run_phase() {
                     ;;
                 "?"|help)       phase_help ;;
                 q|quit|exit)
-                    info "Progress saved. Run the same command again to carry on."
+                    if [[ "$DRY_RUN" == "1" ]]; then
+                        info "Dry run: nothing was saved. Run again without --dry-run to apply it."
+                    else
+                        info "Progress saved. Run the same command again to carry on."
+                    fi
                     exit 0
                     ;;
                 *)              select_numbers "$answer" ;;
@@ -2343,16 +2471,23 @@ show_status() {
     rule
     printf '  %s\n' "${CYAN}${BOLD}Progress${NC}   preset: ${PRESET}   $(os_label)"
     rule
-    local p st icon
-    for p in $(seq 0 10); do
+    local p st icon label
+    for p in $(seq 0 11); do
         st=$(phase_status "$p")
+        label="$st"
         case "$st" in
             DONE)    icon="${GREEN}ok  ${NC}" ;;
             FAILED)  icon="${RED}fail${NC}" ;;
             SKIPPED) icon="${DIM}skip${NC}" ;;
             *)       icon="${DIM}--  ${NC}" ;;
         esac
-        printf '  %s  %-2s  %-34s %s\n' "$icon" "$p" "$(phase_title "$p")" "$st"
+        # Phase 11 is empty until --add creates something. Calling that
+        # "pending" looks like unfinished work, so show it as empty.
+        if [[ "$p" == "11" ]] && [[ -z "$(catalog_phase_rows 11)" ]]; then
+            label="EMPTY"
+            icon="${DIM}--  ${NC}"
+        fi
+        printf '  %s  %-2s  %-34s %s\n' "$icon" "$p" "$(phase_title "$p")" "$label"
     done
     printf '\n'
 }
@@ -2736,7 +2871,7 @@ add_check_duplicates() {
 cmd_add() {
     local query="$1" source="${2:-}" force_type="${3:-}" force_package="${4:-}"
     local cap name phase=1 tier=3 size=5 desc check checkwin
-    local mt=na mp= me= lt=na lp= le= wt=na wp= we=
+    local mt=na mp='' me='' lt=na lp='' le='' wt=na wp='' we=''
     local multi=0 mextras="" lextras="" wextras=""
     local item tmp choice field answer
     require_jq || return 1
@@ -3208,7 +3343,7 @@ devsetup $VERSION — set up a developer machine, on your terms
 USAGE
   $PROG                      guided setup (recommended)
   $PROG --preset starter     choose how much to install up front
-  $PROG --phase 3            run just one phase
+  $PROG --phase 3            run just one phase (0-11)
   $PROG --items a,b          install or audit only these capability keys
   $PROG --pin cap=version    pin a runtime (lang.python=3.12, lang.node=22, lang.java=21)
   $PROG --extra cap=version  also install another runtime version (repeatable)
@@ -3231,6 +3366,7 @@ USAGE
 READ-ONLY MODES
   --help, --version, --audit, --selfcheck, --status, --project, --export,
   --revert-plan and --dry-run never create state, a log or a profile.
+  jq is installed first if it is missing, because catalog.json needs it.
 
 PRESETS
   starter    ~3.5 GB   essentials only, best for a first machine
@@ -3306,7 +3442,7 @@ menu_advanced() {
     read -r -p "  Choose: " c || c=""
     case "$c" in
         1) DRY_RUN=1; do_setup 1 ;;
-        2) read -r -p "  Phase number (1-11): " p || p=""; do_phase_filter "${p}" ;;
+        2) read -r -p "  Phase number (0-11): " p || p=""; do_phase_filter "${p}" ;;
         3) show_status ;;
         4) verify_state_integrity; show_status ;;
         5) cmd_export "$PROFILE_FILE" ;;
@@ -3320,9 +3456,14 @@ menu_advanced() {
 do_phase_filter() {
     local p="$1"
     case "$p" in
-        ''|*[!0-9]*) error "Phase must be a number 1-11"; return 1 ;;
+        ''|*[!0-9]*) error "Phase must be a number 0-11"; return 1 ;;
     esac
-    if (( p < 1 )) || (( p > 11 )); then error "Phase must be between 1 and 11"; return 1; fi
+    if (( p < 0 )) || (( p > 11 )); then error "Phase must be between 0 and 11"; return 1; fi
+    if (( p == 0 )); then
+        run_preflight
+        show_status
+        return 0
+    fi
     if [[ "$(phase_status 0)" != "DONE" ]]; then run_preflight; fi
     run_phase "$p"
     show_status
@@ -3438,7 +3579,7 @@ print_summary() {
     printf '\n'
 
     local q
-    for q in $(seq 0 10); do
+    for q in $(seq 0 11); do
         if [[ "$(phase_status "$q")" == "FAILED" ]]; then HAD_FAILURE=1; fi
     done
 }
@@ -3522,7 +3663,7 @@ main() {
                 if [[ -z "${2:-}" ]]; then error "--import needs a file"; exit 1; fi
                 import_arg="$2"; shift 2 ;;
             --phase)
-                if [[ -z "${2:-}" ]]; then error "--phase needs a number 1-11"; exit 1; fi
+                if [[ -z "${2:-}" ]]; then error "--phase needs a number 0-11"; exit 1; fi
                 mode="phase"; phase_arg="$2"; shift 2 ;;
             --preset)
                 case "${2:-}" in
@@ -3547,22 +3688,26 @@ main() {
         help|version|audit|selfcheck|status|project|export|revert) READ_ONLY=1 ;;
     esac
 
+    # A phase run without a terminal cannot answer the confirmation. Do this
+    # before any catalog read or prerequisite install, so it cannot hang on a
+    # sudo/jq prompt.
+    if [[ "$mode" == "phase" ]] && [[ ! -t 0 ]] && [[ "$ASSUME_YES" != "1" ]]; then
+        error "No terminal attached for --phase. Add --yes to run it unattended."
+        exit 1
+    fi
+
     init_paths
     load_pins
     load_extras
     bootstrap_path
 
-    # catalog.json is the source of truth. jq is the only runtime dependency;
-    # a normal run installs it before the first catalog read. Read-only modes
-    # fail with an instruction instead of modifying the machine.
+    # catalog.json is the source of truth. jq is a startup dependency on every
+    # OS: install it before the first catalog read, even for read-only and
+    # dry-run invocations, so a fresh host needs neither jq nor python3.
     case "$mode" in
         help|version|reset) ;;
         *)
-            if [[ "$READ_ONLY" == "1" ]]; then
-                require_jq || exit 3
-            else
-                ensure_jq || exit 3
-            fi
+            ensure_jq || exit 3
             load_catalog_data || exit 3
             ;;
     esac
@@ -3607,12 +3752,6 @@ main() {
         set_state "PRESET" "$PRESET"
     fi
 
-    # A phase run without a terminal cannot answer the final confirmation.
-    if [[ "$mode" == "phase" ]] && [[ ! -t 0 ]] && [[ "$ASSUME_YES" != "1" ]]; then
-        error "No terminal attached for --phase. Add --yes to run it unattended."
-        exit 1
-    fi
-
     # Second pass: dispatch. Flags are fully known by now.
     case "$mode" in
         help)     print_help; exit 0 ;;
@@ -3622,7 +3761,7 @@ main() {
         update)   run_update; if (( ${#FAILED_SUMMARY[@]} > 0 )); then exit 1; fi; exit 0 ;;
         self_update) cmd_self_update; exit $? ;;
         add)      cmd_add "$add_arg" "$add_source" "$add_type" "$add_package"; exit $? ;;
-        status)   NO_WRITE=1; verify_state_integrity; show_status; exit 0 ;;
+        status)   NO_WRITE=1; show_status; exit 0 ;;
         verify)   verify_state_integrity; show_status; exit 0 ;;
         reset)    do_reset; exit 0 ;;
         project)  cmd_project "$project_arg"; exit $? ;;

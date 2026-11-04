@@ -98,9 +98,9 @@ platform_pkg_installed() {
 
 # ── Installers ──────────────────────────────────────────────────────────────
 install_brew() {
-    local pkg="$1" name="$2"
+    local pkg="$1" name="$2" force="${3:-0}"
     if pkg_installed brew "$pkg"; then log_info "$name already installed"; return 0; fi
-    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] brew install $pkg"; return 0; fi
+    if [[ "$DRY_RUN" == "1" && "$force" != "1" ]]; then info "[dry-run] brew install $pkg"; return 0; fi
     if ! has_cmd brew; then log_error "Homebrew missing — run the setup again and complete Phase 0"; return 1; fi
     info "Installing $name..."
     if HOMEBREW_NO_AUTO_UPDATE=1 brew install "$pkg"; then

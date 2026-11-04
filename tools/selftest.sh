@@ -23,6 +23,9 @@ trap 'rm -rf "$sandbox"' EXIT
 
 export HOME="$sandbox/home"
 export DEVSETUP_STATE_DIR="$sandbox/state"
+# Do not let the test harness install jq from the network. The bootstrap is
+# exercised with fake package managers in the tests below.
+export DEVSETUP_SKIP_JQ_INSTALL=1
 mkdir -p "$HOME" "$DEVSETUP_STATE_DIR"
 STATEF="$DEVSETUP_STATE_DIR/state"
 
@@ -119,6 +122,91 @@ done
 check "read-only verbs create no state directory" "[ ! -e '$DEVSETUP_STATE_DIR' ]"
 mkdir -p "$DEVSETUP_STATE_DIR"; reset_state
 
+# jq is installed before the first catalog read, even for read-only verbs.
+# Fake package managers record the command so this works without touching the
+# host; the install deliberately does not create jq, so the Python fallback is
+# exercised too.
+if ! command -v jq >/dev/null 2>&1; then
+    jqbin="$sandbox/jq-bootstrap-bin"
+    mkdir -p "$jqbin"
+    jqlog="$sandbox/jq-bootstrap.log"
+    if [[ "$os_name" == "Darwin" ]]; then
+        cat > "$jqbin/brew" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$JQ_BOOT_LOG"
+case "$1" in
+    install) exit 0 ;;
+    *)       exit 1 ;;
+esac
+SH
+        chmod +x "$jqbin/brew"
+        jq_install_pattern='brew install jq'
+    else
+        cat > "$jqbin/apt-get" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$JQ_BOOT_LOG"
+exit 0
+SH
+        cat > "$jqbin/sudo" <<'SH'
+#!/usr/bin/env bash
+exec "$@"
+SH
+        chmod +x "$jqbin/apt-get" "$jqbin/sudo"
+        jq_install_pattern='install -y jq'
+    fi
+
+    PATH="$jqbin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+        JQ_BOOT_LOG="$jqlog" DEVSETUP_SKIP_JQ_INSTALL=0 \
+        "$script" --status >"$sandbox/jq-boot-status.txt" 2>&1
+    check "startup bootstraps jq before a read-only catalog read" \
+          "grep -q 'Installing jq' '$sandbox/jq-boot-status.txt'"
+    check "startup uses the package manager to install jq" \
+          "grep -q \"$jq_install_pattern\" '$jqlog'"
+
+    # --help must stay offline and install nothing.
+    : > "$jqlog"
+    PATH="$jqbin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+        JQ_BOOT_LOG="$jqlog" DEVSETUP_SKIP_JQ_INSTALL=0 \
+        "$script" --help >/dev/null 2>&1
+    check "--help does not bootstrap jq" "[ ! -s '$jqlog' ]"
+else
+    skp "startup jq bootstrap (jq is already installed)"
+    skp "startup jq package-manager call (jq is already installed)"
+    skp "--help jq bootstrap check (jq is already installed)"
+fi
+
+# ensure_jq must accept an install that actually produced the binary.
+if [[ "$os_name" == "Linux" ]]; then
+    (
+        export DEVSETUP_SOURCE_ONLY=1
+        # shellcheck source=../lib/common.sh
+        source "$root/lib/common.sh"
+        # shellcheck source=../lib/platform-linux.sh
+        source "$root/lib/platform-linux.sh"
+        OS=linux; PLATFORM_LABEL=Linux; ARCH=$(uname -m)
+        DRY_RUN=1; READ_ONLY=1
+        export OS PLATFORM_LABEL ARCH DRY_RUN READ_ONLY
+        unset DEVSETUP_NO_JQ
+        DEVSETUP_SKIP_JQ_INSTALL=0
+        install_apt() {
+            printf '#!/bin/sh\nexit 0\n' > "$sandbox/jq"
+            chmod +x "$sandbox/jq"
+            PATH="$sandbox:$PATH"
+            return 0
+        }
+        install_snap() { return 1; }
+        has_cmd() {
+            if [[ "$1" == "apt-get" ]]; then return 0; fi
+            command -v "$1" >/dev/null 2>&1
+        }
+        bootstrap_path() { :; }
+        ensure_jq
+    )
+    check "ensure_jq succeeds when the installer provides jq" "[ $? -eq 0 ]"
+else
+    skp "ensure_jq success path (Linux only)"
+fi
+
 # A dry-run export must print the target but write nothing.
 rm -f "$sandbox/dry-prof.tsv"
 "$script" --dry-run --export "$sandbox/dry-prof.tsv" >/dev/null 2>&1
@@ -170,18 +258,57 @@ check "python pin installs the pinned version" "grep -q 'uv python install --def
 "$script" --dry-run --yes --pin lang.node=22 --items lang.node >"$sandbox/pin.txt" 2>&1
 check "node pin installs the pinned version" "grep -q 'fnm install 22' '$sandbox/pin.txt'"
 "$script" --dry-run --yes --pin lang.java=21 --items lang.java >"$sandbox/pin.txt" 2>&1
-check "java pin installs the pinned major" "grep -q 'openjdk@21' '$sandbox/pin.txt'"
+check "java pin installs the pinned major" "grep -qE 'openjdk[@-]21' '$sandbox/pin.txt'"
 
 # Extra runtime versions are installed without changing the default.
 "$script" --dry-run --yes --items lang.python --extra lang.python=3.12 >"$sandbox/extra.txt" 2>&1
 check "extra Python version is planned" "grep -q 'uv python install 3.12' '$sandbox/extra.txt'"
 
 # --add rejects a package that already exists and accepts a new one.
-if [[ "$os_name" == "Darwin" ]]; then add_type=brew; else add_type=apt; fi
-"$script" --add tree --type "$add_type" --package tree --dry-run --yes >/dev/null 2>&1
-check "--add rejects a duplicate package" "[ $? -eq 1 ]"
-"$script" --add definitely-new --type "$add_type" --package definitely-new --dry-run --yes >"$sandbox/add.txt" 2>&1
-check "--add creates a prefilled item" "grep -q 'tools.definitely-new' '$sandbox/add.txt'"
+if command -v jq >/dev/null 2>&1; then
+    if [[ "$os_name" == "Darwin" ]]; then add_type=brew; else add_type=apt; fi
+    "$script" --add tree --type "$add_type" --package tree --dry-run --yes >/dev/null 2>&1
+    check "--add rejects a duplicate package" "[ $? -eq 1 ]"
+    "$script" --add definitely-new --type "$add_type" --package definitely-new --dry-run --yes >"$sandbox/add.txt" 2>&1
+    check "--add creates a prefilled item" "grep -q 'tools.definitely-new' '$sandbox/add.txt'"
+else
+    skp "--add checks (jq is not installed on this host)"
+    skp "--add preview (jq is not installed on this host)"
+fi
+
+# Catalog reads must work with Python when jq is not installed.
+reset_state
+DEVSETUP_NO_JQ=1 "$script" --dry-run --yes --preset starter >"$sandbox/nojq.txt" 2>&1
+check "catalog read works without jq (python fallback)" "[ $? -eq 0 ]"
+check "python fallback prints phase headings" "grep -q 'Phase 1' '$sandbox/nojq.txt'"
+
+# Phase 0 is still a valid explicit phase.
+reset_state
+"$script" --phase 0 --dry-run --yes >"$sandbox/phase0.txt" 2>&1
+check "--phase 0 runs preflight" "[ $? -eq 0 ]"
+check "--phase 0 prints its heading" "grep -q 'Phase 0' '$sandbox/phase0.txt'"
+
+# Install paths must not leak an author home directory.
+reset_state
+"$script" --dry-run --yes --items lang.jenv >"$sandbox/jenv.txt" 2>&1
+if [[ "$os_name" == "Darwin" ]]; then
+    check "jenv installs with Homebrew on macOS" "grep -q 'brew install jenv' '$sandbox/jenv.txt'"
+else
+    check "jenv install target is under HOME" "grep -qF \"$HOME/.jenv\" '$sandbox/jenv.txt'"
+fi
+check "jenv does not use a hard-coded author path" "! grep -q '/Users/example' '$sandbox/jenv.txt'"
+
+# Status must show all eleven phases and label phase 0.
+printf 'PHASE_0=DONE\n' > "$STATEF"
+"$script" --status >"$sandbox/status.txt" 2>&1
+check "--status lists Phase 11" "grep -q 'Custom tools' '$sandbox/status.txt'"
+check "--status labels Phase 0" "grep -q 'Ready to install' '$sandbox/status.txt'"
+check "--status shows an empty Phase 11" "grep -qE 'Custom tools[[:space:]]+EMPTY' '$sandbox/status.txt'"
+
+# --status is read-only: it must not claim to queue stale phases.
+printf 'PHASE_0=DONE\nPHASE_1=DONE\n' > "$STATEF"
+"$script" --status >"$sandbox/status-stale.txt" 2>&1
+check "--status does not queue stale phases" "! grep -q 'queued again' '$sandbox/status-stale.txt'"
 
 # Phase headings must be present even in --yes mode.
 reset_state

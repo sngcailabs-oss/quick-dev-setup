@@ -20,8 +20,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `lang.java` replaces `lang.java21`; Java now defaults to the latest LTS (25)
   and can be pinned to 21, 17, 27, etc.
 - `catalog.json` is now the single source of truth for phases, capabilities,
-  checks and per-OS installers. Both scripts read it; `jq` is a Phase 0
-  prerequisite for the Bash side.
+  checks and per-OS installers. Both scripts read it.
+- `jq` is bootstrapped at startup on macOS (Homebrew), Windows (`winget
+  jqlang.jq`) and Linux/WSL (`apt` or `snap`) before the first catalog read.
+  Read-only and dry-run commands fall back to `python3` rather than starting a
+  system setup; `--help`, `--version` and `--reset` do not read the catalog.
 - `--self-update` / `-SelfUpdate` refreshes the `latest` / `stable` / `lts`
   values in `catalog.json` from upstream release feeds.
 - `--extra` / `-Extra` and an interactive prompt install additional Python,
@@ -48,6 +51,25 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Bash read-only, dry-run, `--phase`, `--verify` and `--update` modes now
+  bootstrap `jq` at startup instead of requiring it beforehand. If that install
+  fails, they fall back to `python3`; a host with neither reader reports an
+  actionable error.
+- `--status` no longer claims stale phases were queued when it is read-only;
+  `--verify` remains the command that re-checks and updates progress.
+- An empty Phase 11 is shown as `EMPTY` instead of `PENDING`, so a finished
+  setup no longer looks incomplete.
+- Quitting a dry-run now says nothing was saved instead of “Progress saved”.
+- `--phase 0` is accepted again on Linux/macOS and runs the preflight.
+- `lang.jenv` no longer clones into a hard-coded author home; it uses
+  `~/.jenv`.
+- Linux `--status` and the final failure scan now include Phase 11 and label
+  Phase 0 as “Ready to install”.
+- Windows refuses setup, `-Phase` and `-Import` when stdin is redirected and
+  `-Yes` was not supplied, instead of accepting EOF as the defaults.
+- `-Help` documents the full phase range (0-11), and `make test`/`make lint`
+  on Windows fall back to Windows PowerShell 5.1 when `pwsh` is absent.
+- The Java pin self-test accepts both `openjdk@21` and `openjdk-21-jdk`.
 - Windows dry runs no longer fail on prerequisites that belong to the plan
   (`mkcert`, npm, uv, manual installs).
 - `-DryRun`, `-Status`, `-Audit`, `-Project` and `-Help` no longer create the
@@ -77,9 +99,13 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `devsetup.ps1` on Windows 11 (10.0.26300) with Windows PowerShell 5.1:
   every option, all five presets, and a real `winget` install/removal of
   `ripgrep` + `fd`.
-- `tools/selftest.sh`: 54 assertions on WSL Ubuntu 26.04; real `apt` install and
-  removal of `tree` + `ripgrep`.
-- `tools/selftest.ps1`: 30 assertions on the same Windows machine.
+- `tools/selftest.sh`: 79 assertions on WSL Ubuntu 26.04; real `apt` install and
+  removal of `tree` + `fzf`, `tree` + `ripgrep`, and `jq` itself.
+- `tools/selftest.sh` on macOS 27 arm64: 72 passed, 0 failed, 6 skipped, plus a
+  real Homebrew install/removal of `tree` and the first-time/existing-user
+  screens.
+- `tools/selftest.ps1`: 36 assertions on the same Windows machine, plus real
+  `winget` install/removal of `ripgrep` + `fd`, `bat` + `eza`, and `jqlang.jq`.
 
 ## [1.0.0] - 2026-11-03
 

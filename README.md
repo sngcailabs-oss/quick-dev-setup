@@ -184,10 +184,16 @@ requires it.
 ## Requirements
 
 - bash 3.2 or newer (the macOS system bash), `curl`, `git`
+- `jq` is installed automatically before the first catalog read when missing;
+  `python3` is the fallback when that install cannot complete
 - Debian/Ubuntu for Linux, Windows 10/11 with `winget` for Windows
 - macOS: Xcode Command Line Tools (Phase 0 offers to install them)
 
-No package manager, no runtime, no dependencies beyond the shell.
+A real setup installs `jq` on macOS (Homebrew), Windows (`winget`) and
+Linux/WSL (`apt` or `snap`). Read-only and dry-run commands try the same
+install but never start Homebrew, Xcode or apt from scratch; they use
+`python3` instead, and stop with an actionable message if neither reader is
+available. `--help`, `--version` and `--reset` do not touch the network.
 
 ---
 

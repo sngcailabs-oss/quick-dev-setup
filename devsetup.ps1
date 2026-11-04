@@ -720,6 +720,33 @@ function Install-Winget {
     return $false
 }
 
+# jq is the first runtime dependency on every OS. PowerShell can read the
+# catalog natively, but install jq at startup anyway so the same machine is
+# ready for the Bash entrypoints and for scripts that expect jq.
+function Ensure-Jq {
+    if (Get-Command jq -ErrorAction SilentlyContinue) { return $true }
+    if ($env:DEVSETUP_NO_JQ -eq '1' -or $env:DEVSETUP_SKIP_JQ_INSTALL -eq '1') { return $false }
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+        Warn 'jq is missing and winget was not found.'
+        Step 'Install App Installer from the Microsoft Store, then run devsetup again.'
+        return $false
+    }
+    Info 'jq is required to read catalog.json. Installing it first...'
+    & winget install --id 'jqlang.jq' --exact --source winget --silent `
+        --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
+    $code = $LASTEXITCODE
+    if ($code -eq 0 -or $code -eq -1978335189) {
+        Update-SessionPath
+        if (Get-Command jq -ErrorAction SilentlyContinue) {
+            Success 'jq installed.'
+            return $true
+        }
+    }
+    Warn "Could not install jq automatically (winget exit $code)."
+    Step 'Install it with: winget install --id jqlang.jq --exact'
+    return $false
+}
+
 function Install-NpmGlobal {
     param($Pkg, $Name)
     if ($Script:DryRun) { Info "[dry-run] npm install -g $Pkg"; return $true }
@@ -1735,7 +1762,12 @@ function Show-Keys {
     }
     else {
         Write-Host '  all = everything   -   none = nothing   -   enter = install the ticked ones' -ForegroundColor DarkGray
-        Write-Host '  skip = skip this phase   -   ? = help   -   q = save and quit' -ForegroundColor DarkGray
+        if ($Script:DryRun) {
+            Write-Host '  skip = skip this phase   -   ? = help   -   q = quit without saving' -ForegroundColor DarkGray
+        }
+        else {
+            Write-Host '  skip = skip this phase   -   ? = help   -   q = save and quit' -ForegroundColor DarkGray
+        }
     }
     Write-Host ''
 }
@@ -1896,7 +1928,12 @@ function Invoke-Phase {
                 }
                 elseif ($a -eq '?' -or $a -eq 'help') { Show-PhaseHelp }
                 elseif ($a -eq 'q' -or $a -eq 'quit') {
-                    Info 'Progress saved. Run devsetup.ps1 again to carry on.'
+                    if ($Script:DryRun) {
+                        Info 'Dry run: nothing was saved. Run again without -DryRun to apply it.'
+                    }
+                    else {
+                        Info 'Progress saved. Run devsetup.ps1 again to carry on.'
+                    }
                     exit 0
                 }
                 else { Select-Numbers $answer }
@@ -2062,7 +2099,12 @@ function Show-PhaseHelp {
     Write-Host '    none       clear the whole list'
     Write-Host '    skip       skip this entire phase and remember that'
     Write-Host '    ?          this text'
-    Write-Host '    q          save and quit; run again to continue'
+    if ($Script:DryRun) {
+        Write-Host '    q          quit without saving'
+    }
+    else {
+        Write-Host '    q          save and quit; run again to continue'
+    }
     Write-Host '    enter      install what is ticked'
     Write-Host ''
     Write-Host '  Anything already installed shows [ok] and is never touched again.'
@@ -2167,7 +2209,12 @@ function Show-Status {
         if ($st -eq 'DONE')    { $colour = 'Green';   $label = 'ok  ' }
         if ($st -eq 'FAILED')  { $colour = 'Red';     $label = 'fail' }
         if ($st -eq 'SKIPPED') { $colour = 'DarkGray';$label = 'skip' }
-        Write-Host ('  {0}  {1,-2}  {2,-34} {3}' -f $label, $p, (Get-PhaseTitle $p), $st) -ForegroundColor $colour
+        $shown = $st
+        if ($p -eq 11) {
+            Get-Catalog 11 | Out-Null
+            if ($Script:Cat.Count -eq 0) { $shown = 'EMPTY'; $colour = 'DarkGray'; $label = '--  ' }
+        }
+        Write-Host ('  {0}  {1,-2}  {2,-34} {3}' -f $label, $p, (Get-PhaseTitle $p), $shown) -ForegroundColor $colour
     }
     Write-Host ''
 }
@@ -2592,10 +2639,15 @@ function Show-Advanced {
     switch ("$c") {
         '1' { $Script:DryRun = $true; Invoke-Setup (-not $Script:PresetGiven) }
         '2' {
-            $n = Read-Host '  Phase number (1-11)'
-            if ($n -match '^\d+$' -and [int]$n -ge 1 -and [int]$n -le 11) {
-                if ((Get-PhaseStatus 0) -ne 'DONE') { Invoke-Preflight }
-                Invoke-Phase ([int]$n)
+            $n = Read-Host '  Phase number (0-11)'
+            if ($n -match '^\d+$' -and [int]$n -ge 0 -and [int]$n -le 11) {
+                if ([int]$n -eq 0) {
+                    Invoke-Preflight
+                }
+                else {
+                    if ((Get-PhaseStatus 0) -ne 'DONE') { Invoke-Preflight }
+                    Invoke-Phase ([int]$n)
+                }
                 Show-Status
             }
         }
@@ -2616,7 +2668,7 @@ devsetup.ps1 $($Script:Version) - set up a Windows developer machine
 USAGE
   devsetup.ps1                       guided setup (recommended)
   devsetup.ps1 -Preset starter       starter | standard | full | ai | custom
-  devsetup.ps1 -Phase 3              run just one phase (0-10)
+  devsetup.ps1 -Phase 3              run just one phase (0-11)
   devsetup.ps1 -Items a,b            only these capability keys
   devsetup.ps1 -Pin cap=version      pin runtimes; separate several with commas
   devsetup.ps1 -Extra cap=version    also install another runtime version
@@ -2633,6 +2685,10 @@ USAGE
   devsetup.ps1 -Reset                forget everything and start over
   devsetup.ps1 -Yes                  no prompts, use the preset as-is
   devsetup.ps1 -Help                 this text
+
+DEPENDENCIES
+  jq is installed at startup when missing (winget install jqlang.jq), so the
+  same machine is ready for the Bash entrypoints. -Help and -Reset stay offline.
 
 PRESETS
   starter    ~3.5 GB   essentials only
@@ -2657,11 +2713,26 @@ if ($env:DEVSETUP_SOURCE_ONLY -eq '1') { return }
 $Script:ReadOnly = [bool]($Help -or $Audit -or $Status -or $DryRun -or
     $PSBoundParameters.ContainsKey('Project') -or $PSBoundParameters.ContainsKey('Export'))
 
+# Interactive setup/phase/import with redirected stdin would otherwise accept
+# Read-Host's EOF as the defaults and start installing.
+$interactiveVerb = -not ($Help -or $Audit -or $Status -or $Verify -or $Update -or $Reset -or
+    $PSBoundParameters.ContainsKey('Project') -or $PSBoundParameters.ContainsKey('Export'))
+if ([Console]::IsInputRedirected -and -not $Script:AssumeYes -and -not $env:DEVSETUP_NO_MENU -and $interactiveVerb) {
+    Write-Host 'X   No terminal attached. Re-run from an interactive terminal, or add -Yes to run unattended.' -ForegroundColor Red
+    exit 1
+}
+
 Initialize-State
 Load-Pins
 Load-Extras
 # The registry may know about tools installed after this shell started.
 Update-SessionPath
+
+# Install jq before the first catalog read. Help and Reset do not read the
+# catalog, so they stay offline.
+if (-not ($Help -or $Reset)) {
+    [void](Ensure-Jq)
+}
 
 if ($Pin) {
     foreach ($entry in $Pin) {

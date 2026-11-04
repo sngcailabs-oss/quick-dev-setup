@@ -32,6 +32,9 @@ $env:USERPROFILE = $fakeHome
 $env:HOME = $fakeHome
 $env:LOCALAPPDATA = $fakeLocalAppData
 $env:DEVSETUP_STATE_DIR = $stateDir
+# The harness must not install jq from the network. The bootstrap path is
+# exercised below with a fake winget shim.
+$env:DEVSETUP_SKIP_JQ_INSTALL = '1'
 $stateFile = Join-Path $stateDir 'state'
 
 $script:Pass = 0
@@ -87,6 +90,40 @@ else { Bad ("script parses without errors: " + $errors[0].Message) }
 
 $r = Invoke-DevSetup @{ Help = $true }
 Check '-Help exits 0' ($r.Code -eq 0)
+Check '-Help documents phases 0-11' ($r.Out -match '0-11')
+
+# jq is installed before the first catalog read, even for a read-only verb.
+if (-not (Get-Command jq -ErrorAction SilentlyContinue)) {
+    $fakeBin = Join-Path $sandbox 'fakebin'
+    New-Item -ItemType Directory -Path $fakeBin -Force | Out-Null
+    $marker = Join-Path $sandbox 'jq-installed.txt'
+    $fakeJq = Join-Path $fakeBin 'jq.cmd'
+    Set-Content -Path (Join-Path $fakeBin 'winget.cmd') -Encoding ASCII -Value @(
+        '@echo off',
+        'echo ran>>"%DEVSETUP_JQ_MARKER%"',
+        '> "%DEVSETUP_FAKE_BIN%\jq.cmd" echo @echo off',
+        'exit /b 0'
+    )
+    $oldPath = $env:Path
+    $env:Path = "$fakeBin;$oldPath"
+    $env:DEVSETUP_JQ_MARKER = $marker
+    $env:DEVSETUP_FAKE_BIN = $fakeBin
+    $env:DEVSETUP_SKIP_JQ_INSTALL = '0'
+    $r = Invoke-DevSetup @{ Status = $true }
+    $attempted = Test-Path $marker
+    $installed = Test-Path $fakeJq
+    $env:Path = $oldPath
+    $env:DEVSETUP_SKIP_JQ_INSTALL = '1'
+    Remove-Item Env:\DEVSETUP_JQ_MARKER, Env:\DEVSETUP_FAKE_BIN -ErrorAction SilentlyContinue
+    Remove-Item $fakeJq -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $fakeBin 'winget.cmd') -ErrorAction SilentlyContinue
+    Check 'startup bootstraps jq before a read-only catalog read' $attempted
+    Check 'startup reports the installed jq' ($installed -and $r.Out -match 'jq installed')
+}
+else {
+    Skip 'startup jq bootstrap (jq is already installed)'
+    Skip 'startup jq install report (jq is already installed)'
+}
 
 $r = Invoke-DevSetup @{ Audit = $true }
 Check '-Audit runs' ($r.Code -eq 0)
@@ -120,6 +157,30 @@ Check '-Items selects ripgrep' ($r.Out -match 'BurntSushi\.ripgrep\.MSVC')
 Check '-Items excludes starship' (-not ($r.Out -match 'Starship\.Starship'))
 $r = Invoke-DevSetup @{ Phase = 1; DryRun = $true; Yes = $true; Items = 'no.such.capability' }
 Check '-Items rejects an unknown capability' ($r.Code -eq 1)
+
+# --pin and --extra change the runtime plan.
+$r = Invoke-DevSetup @{ Phase = 3; DryRun = $true; Yes = $true; Items = 'lang.python'; Pin = @('lang.python=3.12') }
+Check '-Pin selects a Python version' ($r.Out -match 'uv python install --default 3\.12')
+$r = Invoke-DevSetup @{ Phase = 3; DryRun = $true; Yes = $true; Items = 'lang.python'; Extra = @('lang.python=3.12') }
+Check '-Extra adds a second Python version' ($r.Out -match 'uv python install 3\.12')
+
+# Non-interactive -Phase without -Yes must refuse.
+$powershellExe = Get-Command powershell.exe -ErrorAction SilentlyContinue
+if ($powershellExe) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $powershellExe.Source
+    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$script`" -Phase 3 -DryRun"
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $proc.StandardInput.Close()
+    $out = $proc.StandardOutput.ReadToEnd() + $proc.StandardError.ReadToEnd()
+    $proc.WaitForExit()
+    Check 'non-interactive -Phase refuses without -Yes' ($proc.ExitCode -eq 1 -and $out -match 'No terminal attached')
+}
+else { Skip 'powershell.exe unavailable for the non-interactive guard test' }
 
 # ── dry-run writes ──────────────────────────────────────────────────────────
 $dryProfile = Join-Path $sandbox 'dry-profile.tsv'

@@ -18,10 +18,14 @@ help:
 	@echo "macOS and Linux only; Windows: .\\tools\\selftest.ps1"
 
 ifeq ($(OS),Windows_NT)
+PWSH := $(shell where pwsh 2>NUL)
+ifeq ($(strip $(PWSH)),)
+PWSH := powershell
+endif
 test:
-	powershell -NoProfile -ExecutionPolicy Bypass -File tools/selftest.ps1
+	$(PWSH) -NoProfile -ExecutionPolicy Bypass -File tools/selftest.ps1
 lint:
-	powershell -NoProfile -ExecutionPolicy Bypass -Command "$$e=$$null; [void][System.Management.Automation.Language.Parser]::ParseFile('devsetup.ps1',[ref]$$null,[ref]$$e); if ($$e.Count) { $$e; exit 1 } else { 'parse ok' }"
+	$(PWSH) -NoProfile -ExecutionPolicy Bypass -Command "$$e=$$null; [void][System.Management.Automation.Language.Parser]::ParseFile('devsetup.ps1',[ref]$$null,[ref]$$e); if ($$e.Count) { $$e; exit 1 } else { 'parse ok' }"
 else
 test: lint parity
 	./tools/selftest.sh
