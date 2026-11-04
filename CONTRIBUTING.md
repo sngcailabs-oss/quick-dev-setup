@@ -83,7 +83,8 @@ during a dry run, a dotfile block that duplicates itself.
 ## How the code fits together
 
 ```
-lib/common.sh          catalog, resolver tables, checks, phase engine, state
+catalog.json           single source: phases, items, checks, per-OS installers
+lib/common.sh          JSON reader, checks, phase engine, state
 lib/platform-macos.sh  macOS installers, CLT, Rosetta, Homebrew, profile block
 lib/platform-linux.sh  Linux installers, apt, snap, repositories, profile block
 ```
@@ -91,7 +92,7 @@ lib/platform-linux.sh  Linux installers, apt, snap, repositories, profile block
 Inside `lib/common.sh`:
 
 ```
-catalog        what to install, as OS-neutral capability keys   (load_catalog)
+catalog        catalog.json is read once into a compact table   (load_catalog_data)
 resolver       how to install it on this OS                     (resolve)
 check          how to tell whether it is already there          (check_item)
 installer      one function per backend                         (install_capability)
@@ -99,68 +100,75 @@ phase engine   the screen, selection and skip memory            (run_phase)
 state          progress in a flat key=value file                (set_state)
 ```
 
-The important rule: **the catalog is shared, the resolver is per-OS.** The
-capability keys and both resolver tables live in `lib/common.sh` so they cannot
-drift; only the installers and platform behaviour live in `lib/platform-*.sh`.
-If you find yourself adding a second copy of an item for another platform, stop
-— that is the drift this design exists to prevent.
+The important rule: **the catalog is data, the installers are code.** Phases,
+items, checks and per-OS packages live in `catalog.json`; only the reusable
+installer handlers live in the scripts. If you find yourself adding a second
+copy of an item for Windows, stop — that is the drift this design prevents.
 
 ---
 
 ## Recipe: add a tool
 
-Say you want to add `ripgrep`-like tool `foo`. Four edits, in this order.
+Say you want to add `ripgrep`-like tool `foo`. One data edit, in this order.
 
-**1. The catalog** (`lib/common.sh`, `load_catalog`). One line, in the right phase:
+**1. Add the item to `catalog.json`**, in the right phase:
 
-```bash
-add_item "shell.foo" "foo" 5 "what it does, in plain words" 1 "cmd:foo"
+```json
+{
+  "capability": "shell.foo",
+  "name": "foo",
+  "size_mb": 5,
+  "description": "what it does, in plain words",
+  "tier": "1",
+  "check": "cmd:foo",
+  "install": {
+    "macos": { "type": "brew", "package": "foo" },
+    "linux": { "type": "apt", "package": "foo" },
+    "windows": { "type": "winget", "package": "Publisher.foo" }
+  }
+}
 ```
 
 | Field | Meaning |
 |---|---|
 | capability | stable key, `area.tool`, never changes |
 | name | what a human sees |
-| size | approximate MB, used for the totals |
+| size_mb | approximate MB, used for the totals |
 | description | one plain sentence, no marketing |
 | tier | `req` or `1`–`4` (see below) |
 | check | how to prove it is installed |
+| install | one resolver object per OS (`{"type":"na"}` if unavailable) |
+| version | optional: `latest`, `stable`/`lts`, `pin`, `source` |
 
 Tiers map to presets: `req` always, `1` starter, `2` standard, `3` full, `4` ai.
 
-**2. The resolver** for macOS and for Linux. Both tables are in `lib/common.sh`,
-so the keys stay side by side:
+Available install types: `brew`, `brew-tap`, `cask`, `apt`, `snap`,
+`snap-classic`, `script`, `script-tag`, `git-clone`, `npm-g`, `uv-py`,
+`fnm-node`, `ollama-model`, `chrome`, `winget`, `builtin`, `manual`, `action`.
+Use `{"type":"na"}` when the tool genuinely does not exist on that platform.
 
-```bash
-# resolve_macos
-shell.foo) printf 'brew|foo|' ;;
+For a versioned runtime, add a `version` object and let `--self-update` refresh
+it:
 
-# resolve_linux
-shell.foo) printf 'apt|foo|' ;;
+```json
+"version": {
+  "default": "lts",
+  "latest": "27",
+  "lts": "25",
+  "stable": "25",
+  "pin": true,
+  "source": "eclipse-temurin"
+}
 ```
 
-If the package needs an installer that does not exist yet, add `install_foo` to
-`lib/platform-macos.sh` or `lib/platform-linux.sh` and wire it into
-`install_capability` in `lib/common.sh`.
+**2. Add an installer** only if the type does not exist yet. Add it to
+`lib/platform-macos.sh` or `lib/platform-linux.sh` (or `devsetup.ps1` for
+Windows) and wire it into `install_capability`.
 
-Format is `type|package|extra`. Available types: `brew`, `brew-tap`, `cask`,
-`apt`, `snap`, `snap-classic`, `script`, `script-tag`, `git-clone`, `npm-g`,
-`uv-py`, `fnm-node`, `ollama-model`, `chrome`, `manual`, `action`. Use `na|` when
-the tool genuinely does not exist on that platform.
-
-**3. The Windows catalog and map** (`devsetup.ps1`). Same capability key, same
-tier, Windows package id:
-
-```powershell
-Add-Item 'shell.foo' 'foo' 5 'what it does, in plain words' 1 'cmd:foo'
-# and in $Script:WinMap
-'shell.foo' = @('winget','Publisher.foo')
-```
-
-**4. Prove it.**
+**3. Prove it.**
 
 ```sh
-./tools/check-parity.sh          # keys must match on both sides
+./tools/check-parity.sh          # validates catalog.json
 ./tools/selftest.sh
 ./tools/gen-catalog.sh > docs/catalog.md   # or: make catalog
 DEVSETUP_OS_OVERRIDE=macos ./devsetup.sh --dry-run --yes --phase <N>
@@ -198,13 +206,11 @@ If the tool needs a check that does not exist, add a branch to `check_item`
 A phase is a numbered screen. The number is stored in the state file, so phases
 are append-only: adding phase 11 is fine, renumbering existing ones is not.
 
-1. `load_catalog` in `lib/common.sh` — a new `case` arm with the items.
-2. `phase_title` and `phase_outcome` — the heading and the one-line promise.
-3. `run_phase` dispatch — `for p in $(seq 1 10)` becomes `seq 1 11`.
-4. `show_status`, `cmd_audit`, `cmd_health`, `verify_state_integrity`,
-   `cmd_export`, `build_update_list` — each has a `seq 1 10` that must match.
-5. `devsetup.ps1` — `Get-PhaseTitle`, `Get-PhaseOutcome`, `Get-Catalog`, and the
-   same `1..10` loops.
+1. Add a phase object with `id`, `title`, `outcome` and `items` to
+   `catalog.json`.
+2. Update the `seq 1 10` / `1..10` loops in `lib/common.sh` and
+   `devsetup.ps1` if the phase count changes.
+3. Run `make catalog` and `make test`.
 
 Run `./devsetup.sh --selfcheck` and `./tools/check-parity.sh` afterwards; they
 catch most of the missed spots. If the phase needs a platform-specific step,

@@ -9,8 +9,8 @@ help:
 	@echo
 	@echo "  make test      run the self-test harness for this platform"
 	@echo "  make lint      shellcheck (bash) or a parse check (Windows)"
-	@echo "  make parity    both catalogs expose the same capability keys"
-	@echo "  make catalog   regenerate docs/catalog.md from the catalog"
+	@echo "  make parity    validate catalog.json"
+	@echo "  make catalog   regenerate docs/catalog.md from catalog.json"
 	@echo "  make audit     read-only inventory of this machine"
 	@echo "  make dry-run   rehearse a standard install, change nothing"
 	@echo "  make clean     remove local test artefacts"

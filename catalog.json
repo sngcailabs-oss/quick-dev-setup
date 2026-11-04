@@ -1,0 +1,2061 @@
+{
+  "version": 1,
+  "phases": [
+    {
+      "id": 1,
+      "title": "Comfortable terminal",
+      "outcome": "Move around and search the shell without fighting it.",
+      "items": [
+        {
+          "capability": "shell.starship",
+          "name": "Starship",
+          "size_mb": 10,
+          "description": "fast shell prompt with git status",
+          "tier": "1",
+          "check": "cmd:starship",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "starship"
+            },
+            "linux": {
+              "type": "script",
+              "package": "https://starship.rs/install.sh",
+              "extra": "-s -- -y"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Starship.Starship"
+            }
+          }
+        },
+        {
+          "capability": "shell.fzf",
+          "name": "fzf",
+          "size_mb": 3,
+          "description": "Ctrl-R fuzzy history, fuzzy file picker",
+          "tier": "1",
+          "check": "cmd:fzf",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "fzf"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "fzf"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "junegunn.fzf"
+            }
+          }
+        },
+        {
+          "capability": "shell.eza",
+          "name": "eza",
+          "size_mb": 3,
+          "description": "ls with icons and colours",
+          "tier": "1",
+          "check": "cmd:eza",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "eza"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "eza"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "eza-community.eza"
+            }
+          }
+        },
+        {
+          "capability": "shell.bat",
+          "name": "bat",
+          "size_mb": 5,
+          "description": "cat with syntax highlighting",
+          "tier": "1",
+          "check": "cmd:bat|batcat",
+          "check_windows": "cmd:bat",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "bat"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "bat"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "sharkdp.bat"
+            }
+          }
+        },
+        {
+          "capability": "shell.ripgrep",
+          "name": "ripgrep",
+          "size_mb": 3,
+          "description": "fast text search with rg",
+          "tier": "1",
+          "check": "cmd:rg",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "ripgrep"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "ripgrep"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "BurntSushi.ripgrep.MSVC"
+            }
+          }
+        },
+        {
+          "capability": "shell.fd",
+          "name": "fd",
+          "size_mb": 2,
+          "description": "fast, friendly file finder",
+          "tier": "1",
+          "check": "cmd:fd|fdfind",
+          "check_windows": "cmd:fd",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "fd"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "fd-find"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "sharkdp.fd"
+            }
+          }
+        },
+        {
+          "capability": "shell.tree",
+          "name": "tree",
+          "size_mb": 1,
+          "description": "show a folder as a tree",
+          "tier": "1",
+          "check": "cmd:tree",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "tree"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "tree"
+            },
+            "windows": {
+              "type": "builtin",
+              "package": "tree.com"
+            }
+          }
+        },
+        {
+          "capability": "shell.jq",
+          "name": "jq",
+          "size_mb": 2,
+          "description": "read and format JSON",
+          "tier": "1",
+          "check": "cmd:jq",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "jq"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "jq"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "jqlang.jq"
+            }
+          }
+        },
+        {
+          "capability": "shell.htop",
+          "name": "htop",
+          "size_mb": 1,
+          "description": "interactive process viewer",
+          "tier": "1",
+          "check": "cmd:htop",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "htop"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "htop"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "shell.tldr",
+          "name": "tldr",
+          "size_mb": 5,
+          "description": "example-first man pages",
+          "tier": "1",
+          "check": "cmd:tldr",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "tldr"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "tldr"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "tldr-pages.tlrc"
+            }
+          }
+        },
+        {
+          "capability": "shell.tmux",
+          "name": "tmux",
+          "size_mb": 1,
+          "description": "sessions that survive a disconnect",
+          "tier": "1",
+          "check": "cmd:tmux",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "tmux"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "tmux"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "shell.zoxide",
+          "name": "zoxide",
+          "size_mb": 1,
+          "description": "z jumps to folders you use often",
+          "tier": "1",
+          "check": "cmd:zoxide",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "zoxide"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "zoxide"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "ajeetdsouza.zoxide"
+            }
+          }
+        },
+        {
+          "capability": "shell.wget",
+          "name": "wget",
+          "size_mb": 5,
+          "description": "download a file from a URL",
+          "tier": "1",
+          "check": "cmd:wget",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "wget"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "wget"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "shell.yq",
+          "name": "yq",
+          "size_mb": 12,
+          "description": "read and format YAML",
+          "tier": "2",
+          "check": "cmd:yq",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "yq"
+            },
+            "linux": {
+              "type": "snap",
+              "package": "yq",
+              "extra": "--classic"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "MikeFarah.yq"
+            }
+          }
+        },
+        {
+          "capability": "shell.direnv",
+          "name": "direnv",
+          "size_mb": 3,
+          "description": "per-folder environment loading",
+          "tier": "2",
+          "check": "cmd:direnv",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "direnv"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "direnv"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "direnv.direnv"
+            }
+          }
+        },
+        {
+          "capability": "shell.zsh-autosuggestions",
+          "name": "zsh-autosuggestions",
+          "size_mb": 1,
+          "description": "ghost text from your history",
+          "tier": "1",
+          "check": "pkg:",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "zsh-autosuggestions"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "zsh-autosuggestions"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "shell.zsh-syntax-highlighting",
+          "name": "zsh-syntax-highlighting",
+          "size_mb": 1,
+          "description": "colour commands as you type",
+          "tier": "1",
+          "check": "pkg:",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "zsh-syntax-highlighting"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "zsh-syntax-highlighting"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "shell.zsh-completions",
+          "name": "zsh-completions",
+          "size_mb": 2,
+          "description": "more tab completions",
+          "tier": "2",
+          "check": "pkg:",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "zsh-completions"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "zsh-completions"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Git and GitHub",
+      "outcome": "Clone a repo, commit as yourself, push to GitHub with no password.",
+      "items": [
+        {
+          "capability": "git.core",
+          "name": "Git",
+          "size_mb": 40,
+          "description": "newer than the copy Apple ships",
+          "tier": "req",
+          "check": "cmd:git",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "git"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "git"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Git.Git"
+            }
+          }
+        },
+        {
+          "capability": "git.identity",
+          "name": "Git identity",
+          "size_mb": 0,
+          "description": "set your name and email once",
+          "tier": "req",
+          "check": "gitcfg:user.email",
+          "install": {
+            "macos": {
+              "type": "action",
+              "package": "git.identity"
+            },
+            "linux": {
+              "type": "action",
+              "package": "git.identity"
+            },
+            "windows": {
+              "type": "action",
+              "package": "git.identity"
+            }
+          }
+        },
+        {
+          "capability": "git.sshkey",
+          "name": "SSH key",
+          "size_mb": 0,
+          "description": "Ed25519 key so GitHub stops asking for a password",
+          "tier": "req",
+          "check": "file:~/.ssh/id_ed25519",
+          "install": {
+            "macos": {
+              "type": "action",
+              "package": "git.sshkey"
+            },
+            "linux": {
+              "type": "action",
+              "package": "git.sshkey"
+            },
+            "windows": {
+              "type": "action",
+              "package": "git.sshkey"
+            }
+          }
+        },
+        {
+          "capability": "git.gh",
+          "name": "GitHub CLI",
+          "size_mb": 30,
+          "description": "login, open PRs, read issues from the terminal",
+          "tier": "1",
+          "check": "cmd:gh",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "gh"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "gh"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "GitHub.cli"
+            }
+          }
+        },
+        {
+          "capability": "git.delta",
+          "name": "delta",
+          "size_mb": 5,
+          "description": "side-by-side diffs you can actually read",
+          "tier": "1",
+          "check": "cmd:delta",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "git-delta"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "git-delta"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "dandavison.delta"
+            }
+          },
+          "post_install": "git.delta"
+        },
+        {
+          "capability": "git.lfs",
+          "name": "Git LFS",
+          "size_mb": 5,
+          "description": "keep big binaries out of history",
+          "tier": "2",
+          "check": "cmd:git-lfs",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "git-lfs"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "git-lfs"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "GitHub.GitLFS"
+            }
+          },
+          "post_install": "git.lfs"
+        },
+        {
+          "capability": "git.precommit",
+          "name": "pre-commit",
+          "size_mb": 10,
+          "description": "run linters before every commit",
+          "tier": "2",
+          "check": "cmd:pre-commit",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "pre-commit"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "pre-commit"
+            },
+            "windows": {
+              "type": "uv-tool",
+              "package": "pre-commit"
+            }
+          }
+        },
+        {
+          "capability": "git.gnupg",
+          "name": "GnuPG",
+          "size_mb": 10,
+          "description": "sign commits, encrypt secrets",
+          "tier": "3",
+          "check": "cmd:gpg",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "gnupg"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "gnupg"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "GnuPG.GnuPG"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Languages",
+      "outcome": "Run Python, Node, Java, Go and Bun projects.",
+      "items": [
+        {
+          "capability": "lang.uv",
+          "name": "uv",
+          "size_mb": 15,
+          "description": "fast Python installs and venvs",
+          "tier": "req",
+          "check": "cmd:uv",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "uv"
+            },
+            "linux": {
+              "type": "script",
+              "package": "https://astral.sh/uv/install.sh"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "astral-sh.uv"
+            }
+          }
+        },
+        {
+          "capability": "lang.python",
+          "name": "Python (latest)",
+          "size_mb": 60,
+          "description": "latest stable CPython, managed by uv",
+          "tier": "req",
+          "check": "py:latest",
+          "install": {
+            "macos": {
+              "type": "uv-py",
+              "package": "latest"
+            },
+            "linux": {
+              "type": "uv-py",
+              "package": "latest"
+            },
+            "windows": {
+              "type": "uv-py",
+              "package": "latest"
+            }
+          },
+          "version": {
+            "default": "latest",
+            "latest": "3.15.2",
+            "stable": "3.15.2",
+            "pin": true,
+            "source": "python"
+          }
+        },
+        {
+          "capability": "lang.fnm",
+          "name": "fnm",
+          "size_mb": 5,
+          "description": "fast Node version manager",
+          "tier": "req",
+          "check": "cmd:fnm",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "fnm"
+            },
+            "linux": {
+              "type": "script",
+              "package": "https://fnm.vercel.app/install",
+              "extra": "--skip-shell"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Schniz.fnm"
+            }
+          }
+        },
+        {
+          "capability": "lang.node",
+          "name": "Node.js (latest LTS)",
+          "size_mb": 70,
+          "description": "latest LTS runtime",
+          "tier": "req",
+          "check": "node:lts",
+          "install": {
+            "macos": {
+              "type": "fnm-node",
+              "package": "lts"
+            },
+            "linux": {
+              "type": "fnm-node",
+              "package": "lts"
+            },
+            "windows": {
+              "type": "fnm-node",
+              "package": "lts"
+            }
+          },
+          "version": {
+            "default": "lts",
+            "latest": "26.13.0",
+            "lts": "26.13.0",
+            "stable": "26.13.0",
+            "pin": true,
+            "source": "nodejs"
+          }
+        },
+        {
+          "capability": "lang.java",
+          "name": "OpenJDK (latest LTS)",
+          "size_mb": 300,
+          "description": "latest Java LTS, pin for 21/17/etc",
+          "tier": "2",
+          "check": "java:lts",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "openjdk@{version}"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "openjdk-{version}-jdk"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "EclipseAdoptium.Temurin.{version}.JDK"
+            }
+          },
+          "version": {
+            "default": "lts",
+            "latest": "27",
+            "lts": "25",
+            "stable": "25",
+            "pin": true,
+            "source": "eclipse-temurin"
+          },
+          "check_windows": "java:lts",
+          "post_install": "java"
+        },
+        {
+          "capability": "lang.jenv",
+          "name": "jenv",
+          "size_mb": 1,
+          "description": "switch Java versions per project",
+          "tier": "2",
+          "check": "cmd:jenv",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "jenv"
+            },
+            "linux": {
+              "type": "git-clone",
+              "package": "https://github.com/jenv/jenv.git",
+              "extra": "/Users/example/.jenv"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "lang.go",
+          "name": "Go",
+          "size_mb": 200,
+          "description": "Go toolchain",
+          "tier": "2",
+          "check": "cmd:go",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "go"
+            },
+            "linux": {
+              "type": "snap",
+              "package": "go",
+              "extra": "--classic"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "GoLang.Go"
+            }
+          }
+        },
+        {
+          "capability": "lang.bun",
+          "name": "Bun",
+          "size_mb": 40,
+          "description": "fast JS runtime and package manager",
+          "tier": "2",
+          "check": "cmd:bun",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "bun"
+            },
+            "linux": {
+              "type": "script",
+              "package": "https://bun.sh/install"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Oven-sh.Bun"
+            }
+          }
+        },
+        {
+          "capability": "lang.pyenv",
+          "name": "pyenv",
+          "size_mb": 600,
+          "description": "compile older Pythons when a repo needs one",
+          "tier": "3",
+          "check": "cmd:pyenv",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "pyenv"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "pyenv"
+            },
+            "windows": {
+              "type": "manual",
+              "package": "Install pyenv-win from https://github.com/pyenv-win/pyenv-win"
+            }
+          }
+        },
+        {
+          "capability": "lang.rust",
+          "name": "Rust",
+          "size_mb": 700,
+          "description": "rustup toolchain",
+          "tier": "3",
+          "check": "cmd:cargo",
+          "install": {
+            "macos": {
+              "type": "script",
+              "package": "https://sh.rustup.rs",
+              "extra": "-y --no-modify-path"
+            },
+            "linux": {
+              "type": "script",
+              "package": "https://sh.rustup.rs",
+              "extra": "-y --no-modify-path"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Rustlang.Rustup"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Node.js and AI agents",
+      "outcome": "Use AI coding agents and the Node package ecosystem.",
+      "items": [
+        {
+          "capability": "js.pnpm",
+          "name": "pnpm",
+          "size_mb": 10,
+          "description": "disk-efficient node packages",
+          "tier": "1",
+          "check": "cmd:pnpm",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "pnpm"
+            },
+            "linux": {
+              "type": "npm-g",
+              "package": "pnpm"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "pnpm.pnpm"
+            }
+          }
+        },
+        {
+          "capability": "js.typescript",
+          "name": "TypeScript",
+          "size_mb": 10,
+          "description": "tsc compiler",
+          "tier": "1",
+          "check": "cmd:tsc",
+          "install": {
+            "macos": {
+              "type": "npm-g",
+              "package": "typescript"
+            },
+            "linux": {
+              "type": "npm-g",
+              "package": "typescript"
+            },
+            "windows": {
+              "type": "npm-g",
+              "package": "typescript"
+            }
+          }
+        },
+        {
+          "capability": "js.tsnode",
+          "name": "ts-node",
+          "size_mb": 5,
+          "description": "run TypeScript without a build step",
+          "tier": "2",
+          "check": "cmd:ts-node",
+          "install": {
+            "macos": {
+              "type": "npm-g",
+              "package": "ts-node"
+            },
+            "linux": {
+              "type": "npm-g",
+              "package": "ts-node"
+            },
+            "windows": {
+              "type": "npm-g",
+              "package": "ts-node"
+            }
+          }
+        },
+        {
+          "capability": "ai.claude",
+          "name": "Claude Code",
+          "size_mb": 30,
+          "description": "Anthropic terminal coding agent",
+          "tier": "2",
+          "check": "cmd:claude",
+          "install": {
+            "macos": {
+              "type": "npm-g",
+              "package": "@anthropic-ai/claude-code"
+            },
+            "linux": {
+              "type": "npm-g",
+              "package": "@anthropic-ai/claude-code"
+            },
+            "windows": {
+              "type": "npm-g",
+              "package": "@anthropic-ai/claude-code"
+            }
+          }
+        },
+        {
+          "capability": "ai.codex",
+          "name": "Codex CLI",
+          "size_mb": 30,
+          "description": "OpenAI terminal coding agent",
+          "tier": "2",
+          "check": "cmd:codex",
+          "install": {
+            "macos": {
+              "type": "npm-g",
+              "package": "@openai/codex"
+            },
+            "linux": {
+              "type": "npm-g",
+              "package": "@openai/codex"
+            },
+            "windows": {
+              "type": "npm-g",
+              "package": "@openai/codex"
+            }
+          }
+        },
+        {
+          "capability": "ai.opencode",
+          "name": "OpenCode",
+          "size_mb": 40,
+          "description": "open-source agent, works with any model provider",
+          "tier": "2",
+          "check": "cmd:opencode",
+          "install": {
+            "macos": {
+              "type": "npm-g",
+              "package": "opencode-ai"
+            },
+            "linux": {
+              "type": "npm-g",
+              "package": "opencode-ai"
+            },
+            "windows": {
+              "type": "npm-g",
+              "package": "opencode-ai"
+            }
+          }
+        },
+        {
+          "capability": "ai.jcode",
+          "name": "jcode",
+          "size_mb": 30,
+          "description": "Rust agent harness for multi-agent workflows",
+          "tier": "2",
+          "check": "cmd:jcode",
+          "install": {
+            "macos": {
+              "type": "brew-tap",
+              "package": "1jehuang/jcode",
+              "extra": "jcode"
+            },
+            "linux": {
+              "type": "manual",
+              "package": "Install jcode from https://github.com/1jehuang/jcode"
+            },
+            "windows": {
+              "type": "manual",
+              "package": "Install jcode from https://github.com/1jehuang/jcode"
+            }
+          }
+        },
+        {
+          "capability": "ai.copilot",
+          "name": "Copilot CLI",
+          "size_mb": 20,
+          "description": "GitHub Copilot in the terminal",
+          "tier": "3",
+          "check": "cmd:copilot",
+          "install": {
+            "macos": {
+              "type": "npm-g",
+              "package": "@github/copilot"
+            },
+            "linux": {
+              "type": "npm-g",
+              "package": "@github/copilot"
+            },
+            "windows": {
+              "type": "npm-g",
+              "package": "@github/copilot"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Containers, Kubernetes and cloud",
+      "outcome": "docker compose up, and talk to AWS, GCP, Azure and Kubernetes.",
+      "items": [
+        {
+          "capability": "ops.orbstack",
+          "name": "OrbStack",
+          "size_mb": 250,
+          "description": "Docker and Linux VMs, lighter than Docker Desktop",
+          "tier": "req",
+          "check": "app:/Applications/OrbStack.app",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "cask",
+              "package": "orbstack"
+            },
+            "linux": {
+              "type": "na"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "ops.docker",
+          "name": "Docker Desktop",
+          "size_mb": 1200,
+          "description": "GUI Docker, needs a paid licence at work",
+          "tier": "3",
+          "check": "app:/Applications/Docker.app|/usr/bin/docker",
+          "check_windows": "any:cmd:docker|app:C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe",
+          "install": {
+            "macos": {
+              "type": "cask",
+              "package": "docker"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "docker.io"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Docker.DockerDesktop"
+            }
+          }
+        },
+        {
+          "capability": "ops.kubectl",
+          "name": "kubectl",
+          "size_mb": 60,
+          "description": "talk to Kubernetes clusters",
+          "tier": "2",
+          "check": "cmd:kubectl",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "kubectl"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "kubectl"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Kubernetes.kubectl"
+            }
+          }
+        },
+        {
+          "capability": "ops.helm",
+          "name": "Helm",
+          "size_mb": 20,
+          "description": "Kubernetes package manager",
+          "tier": "2",
+          "check": "cmd:helm",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "helm"
+            },
+            "linux": {
+              "type": "snap",
+              "package": "helm",
+              "extra": "--classic"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Helm.Helm"
+            }
+          }
+        },
+        {
+          "capability": "ops.lazydocker",
+          "name": "lazydocker",
+          "size_mb": 15,
+          "description": "terminal UI for containers",
+          "tier": "2",
+          "check": "cmd:lazydocker",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "lazydocker"
+            },
+            "linux": {
+              "type": "script-tag",
+              "package": "jesseduffield/lazydocker",
+              "extra": "scripts/install_update_linux.sh"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "JesseDuffield.Lazydocker"
+            }
+          }
+        },
+        {
+          "capability": "ops.awscli",
+          "name": "AWS CLI",
+          "size_mb": 60,
+          "description": "AWS from the terminal",
+          "tier": "2",
+          "check": "cmd:aws",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "awscli"
+            },
+            "linux": {
+              "type": "snap",
+              "package": "aws-cli",
+              "extra": "--classic"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Amazon.AWSCLI"
+            }
+          }
+        },
+        {
+          "capability": "ops.k9s",
+          "name": "k9s",
+          "size_mb": 40,
+          "description": "terminal UI for Kubernetes",
+          "tier": "3",
+          "check": "cmd:k9s",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "k9s"
+            },
+            "linux": {
+              "type": "snap",
+              "package": "k9s"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Derailed.k9s"
+            }
+          }
+        },
+        {
+          "capability": "ops.terraform",
+          "name": "Terraform",
+          "size_mb": 90,
+          "description": "infrastructure as code",
+          "tier": "3",
+          "check": "cmd:terraform",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "terraform"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "terraform"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Hashicorp.Terraform"
+            }
+          }
+        },
+        {
+          "capability": "ops.flyctl",
+          "name": "flyctl",
+          "size_mb": 40,
+          "description": "deploy to Fly.io",
+          "tier": "3",
+          "check": "cmd:flyctl",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "flyctl"
+            },
+            "linux": {
+              "type": "script",
+              "package": "https://fly.io/install.sh"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Fly-io.flyctl"
+            }
+          }
+        },
+        {
+          "capability": "ops.gcloud",
+          "name": "Google Cloud SDK",
+          "size_mb": 500,
+          "description": "gcloud and gsutil",
+          "tier": "3",
+          "check": "cmd:gcloud",
+          "install": {
+            "macos": {
+              "type": "cask",
+              "package": "google-cloud-sdk"
+            },
+            "linux": {
+              "type": "snap",
+              "package": "google-cloud-sdk",
+              "extra": "--classic"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Google.CloudSDK"
+            }
+          }
+        },
+        {
+          "capability": "ops.azure",
+          "name": "Azure CLI",
+          "size_mb": 400,
+          "description": "az from the terminal",
+          "tier": "3",
+          "check": "cmd:az",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "azure-cli"
+            },
+            "linux": {
+              "type": "snap",
+              "package": "azure-cli",
+              "extra": "--classic"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Microsoft.AzureCLI"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Databases and local HTTPS",
+      "outcome": "psql and redis-cli, plus trusted HTTPS on localhost.",
+      "items": [
+        {
+          "capability": "data.libpq",
+          "name": "PostgreSQL client",
+          "size_mb": 5,
+          "description": "psql",
+          "tier": "2",
+          "check": "app:/usr/bin/psql|/opt/homebrew/opt/libpq/bin/psql|/usr/local/opt/libpq/bin/psql",
+          "check_windows": "any:cmd:psql|app:C:\\Program Files\\PostgreSQL\\{version}\\bin\\psql.exe|app:%LOCALAPPDATA%\\Programs\\PostgreSQL\\{version}\\bin\\psql.exe",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "libpq"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "postgresql-client"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "PostgreSQL.PostgreSQL.{version}"
+            }
+          },
+          "version": {
+            "default": "18",
+            "latest": "18.6",
+            "stable": "18",
+            "pin": false,
+            "source": "postgresql"
+          }
+        },
+        {
+          "capability": "data.rediscli",
+          "name": "redis-cli",
+          "size_mb": 10,
+          "description": "talk to Redis",
+          "tier": "2",
+          "check": "cmd:redis-cli",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "redis"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "redis-tools"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "data.pgcli",
+          "name": "pgcli",
+          "size_mb": 15,
+          "description": "psql with autocomplete",
+          "tier": "2",
+          "check": "cmd:pgcli",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "pgcli"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "pgcli"
+            },
+            "windows": {
+              "type": "uv-tool",
+              "package": "pgcli"
+            }
+          }
+        },
+        {
+          "capability": "data.mkcert",
+          "name": "mkcert",
+          "size_mb": 5,
+          "description": "trusted HTTPS on localhost",
+          "tier": "2",
+          "check": "cmd:mkcert",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "mkcert"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "mkcert"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "FiloSottile.mkcert"
+            }
+          }
+        },
+        {
+          "capability": "data.nss",
+          "name": "NSS tools",
+          "size_mb": 3,
+          "description": "lets mkcert trust certs in Chrome",
+          "tier": "2",
+          "check": "pkg:",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "nss"
+            },
+            "linux": {
+              "type": "apt",
+              "package": "libnss3-tools"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "data.tableplus",
+          "name": "TablePlus",
+          "size_mb": 150,
+          "description": "database GUI",
+          "tier": "2",
+          "check": "app:/Applications/TablePlus.app",
+          "check_windows": "any:cmd:tableplus|app:C:\\Program Files\\TablePlus\\TablePlus.exe|app:%LOCALAPPDATA%\\Programs\\TablePlus\\TablePlus.exe",
+          "install": {
+            "macos": {
+              "type": "cask",
+              "package": "tableplus"
+            },
+            "linux": {
+              "type": "na"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "TablePlus.TablePlus"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Editors and apps",
+      "outcome": "An IDE, a browser and a launcher that stay out of your way.",
+      "items": [
+        {
+          "capability": "app.chrome",
+          "name": "Google Chrome",
+          "size_mb": 250,
+          "description": "the browser everything is tested in",
+          "tier": "1",
+          "check": "app:/Applications/Google Chrome.app|/usr/bin/google-chrome|/usr/bin/google-chrome-stable",
+          "check_windows": "app:C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe|C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+          "install": {
+            "macos": {
+              "type": "cask",
+              "package": "google-chrome"
+            },
+            "linux": {
+              "type": "chrome",
+              "package": "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Google.Chrome"
+            }
+          }
+        },
+        {
+          "capability": "app.vscode",
+          "name": "VS Code",
+          "size_mb": 350,
+          "description": "editor with the extensions you need",
+          "tier": "1",
+          "check": "app:/Applications/Visual Studio Code.app|/usr/bin/code|/snap/bin/code",
+          "check_windows": "any:cmd:code|app:%LOCALAPPDATA%\\Programs\\Microsoft VS Code\\Code.exe|app:C:\\Program Files\\Microsoft VS Code\\Code.exe",
+          "install": {
+            "macos": {
+              "type": "cask",
+              "package": "visual-studio-code"
+            },
+            "linux": {
+              "type": "snap",
+              "package": "code",
+              "extra": "--classic"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Microsoft.VisualStudioCode"
+            }
+          }
+        },
+        {
+          "capability": "app.warp",
+          "name": "Warp",
+          "size_mb": 150,
+          "description": "modern terminal with blocks",
+          "tier": "1",
+          "check": "app:/Applications/Warp.app",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "cask",
+              "package": "warp"
+            },
+            "linux": {
+              "type": "na"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "app.raycast",
+          "name": "Raycast",
+          "size_mb": 100,
+          "description": "launcher, clipboard history, snippets",
+          "tier": "1",
+          "check": "app:/Applications/Raycast.app",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "cask",
+              "package": "raycast"
+            },
+            "linux": {
+              "type": "na"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "app.intellij",
+          "name": "IntelliJ IDEA CE",
+          "size_mb": 1200,
+          "description": "Java and Kotlin IDE",
+          "tier": "2",
+          "check": "app:/Applications/IntelliJ IDEA CE.app|/snap/bin/intellij-idea-community",
+          "check_windows": "any:cmd:idea|app:C:\\Program Files\\JetBrains\\IntelliJ IDEA Community Edition*\\bin\\idea64.exe|app:%LOCALAPPDATA%\\Programs\\IntelliJ IDEA Community Edition*\\bin\\idea64.exe",
+          "install": {
+            "macos": {
+              "type": "cask",
+              "package": "intellij-idea-ce"
+            },
+            "linux": {
+              "type": "snap",
+              "package": "intellij-idea-community",
+              "extra": "--classic"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "JetBrains.IntelliJIDEA.Community"
+            }
+          }
+        },
+        {
+          "capability": "app.iterm2",
+          "name": "iTerm2",
+          "size_mb": 50,
+          "description": "classic macOS terminal",
+          "tier": "2",
+          "check": "app:/Applications/iTerm.app",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "cask",
+              "package": "iterm2"
+            },
+            "linux": {
+              "type": "na"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "app.obsidian",
+          "name": "Obsidian",
+          "size_mb": 200,
+          "description": "markdown notes for architecture docs",
+          "tier": "3",
+          "check": "app:/Applications/Obsidian.app",
+          "check_windows": "any:cmd:obsidian|app:%LOCALAPPDATA%\\Obsidian\\Obsidian.exe|app:C:\\Program Files\\Obsidian\\Obsidian.exe",
+          "install": {
+            "macos": {
+              "type": "cask",
+              "package": "obsidian"
+            },
+            "linux": {
+              "type": "na"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Obsidian.Obsidian"
+            }
+          }
+        },
+        {
+          "capability": "app.postman",
+          "name": "Postman",
+          "size_mb": 250,
+          "description": "API testing GUI",
+          "tier": "3",
+          "check": "app:/Applications/Postman.app|/snap/bin/postman",
+          "check_windows": "any:cmd:postman|app:%LOCALAPPDATA%\\Postman\\Postman.exe|app:C:\\Program Files\\Postman\\Postman.exe",
+          "install": {
+            "macos": {
+              "type": "cask",
+              "package": "postman"
+            },
+            "linux": {
+              "type": "snap",
+              "package": "postman"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Postman.Postman"
+            }
+          }
+        },
+        {
+          "capability": "app.stats",
+          "name": "Stats",
+          "size_mb": 15,
+          "description": "CPU and RAM in the menu bar",
+          "tier": "3",
+          "check": "app:/Applications/Stats.app",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "cask",
+              "package": "stats"
+            },
+            "linux": {
+              "type": "na"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "app.rectangle",
+          "name": "Rectangle",
+          "size_mb": 15,
+          "description": "snap windows to halves and corners (macOS)",
+          "tier": "3",
+          "check": "app:/Applications/Rectangle.app",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "cask",
+              "package": "rectangle"
+            },
+            "linux": {
+              "type": "na"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "app.alt-tab",
+          "name": "AltTab",
+          "size_mb": 10,
+          "description": "Windows-style window switcher (macOS)",
+          "tier": "3",
+          "check": "app:/Applications/AltTab.app",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "cask",
+              "package": "alt-tab"
+            },
+            "linux": {
+              "type": "na"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "app.dbeaver",
+          "name": "DBeaver CE",
+          "size_mb": 400,
+          "description": "universal database GUI (Linux/Windows)",
+          "tier": "3",
+          "check": "app:/snap/bin/dbeaver-ce",
+          "check_windows": "any:cmd:dbeaver|app:C:\\Program Files\\DBeaver\\dbeaver.exe|app:%LOCALAPPDATA%\\DBeaver\\dbeaver.exe",
+          "install": {
+            "macos": {
+              "type": "na"
+            },
+            "linux": {
+              "type": "snap",
+              "package": "dbeaver-ce"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "DBeaver.DBeaver.Community"
+            }
+          }
+        },
+        {
+          "capability": "app.ulauncher",
+          "name": "Ulauncher",
+          "size_mb": 20,
+          "description": "keyboard launcher for Linux desktops",
+          "tier": "3",
+          "check": "cmd:ulauncher",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "na"
+            },
+            "linux": {
+              "type": "snap",
+              "package": "ulauncher"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "macos.mas",
+          "name": "mas",
+          "size_mb": 5,
+          "description": "Mac App Store from the terminal",
+          "tier": "3",
+          "check": "cmd:mas",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "mas"
+            },
+            "linux": {
+              "type": "na"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "macos.swiftlint",
+          "name": "SwiftLint",
+          "size_mb": 20,
+          "description": "lint Swift code the way Xcode does",
+          "tier": "3",
+          "check": "cmd:swiftlint",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "swiftlint"
+            },
+            "linux": {
+              "type": "na"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "macos.xcbeautify",
+          "name": "xcbeautify",
+          "size_mb": 5,
+          "description": "readable xcodebuild output",
+          "tier": "3",
+          "check": "cmd:xcbeautify",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "xcbeautify"
+            },
+            "linux": {
+              "type": "na"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Local AI models",
+      "outcome": "Run a language model offline, no API key, no bill.",
+      "items": [
+        {
+          "capability": "llm.ollama",
+          "name": "Ollama",
+          "size_mb": 500,
+          "description": "run LLMs locally",
+          "tier": "4",
+          "check": "cmd:ollama",
+          "check_windows": "any:cmd:ollama|app:%LOCALAPPDATA%\\Programs\\Ollama\\ollama.exe",
+          "install": {
+            "macos": {
+              "type": "brew",
+              "package": "ollama"
+            },
+            "linux": {
+              "type": "script",
+              "package": "https://ollama.com/install.sh"
+            },
+            "windows": {
+              "type": "winget",
+              "package": "Ollama.Ollama"
+            }
+          },
+          "post_install": "ollama"
+        },
+        {
+          "capability": "llm.qwen",
+          "name": "Qwen2.5 Coder 7B",
+          "size_mb": 4700,
+          "description": "best small coding model",
+          "tier": "4",
+          "check": "model:qwen2.5-coder",
+          "install": {
+            "macos": {
+              "type": "ollama-model",
+              "package": "qwen2.5-coder:7b"
+            },
+            "linux": {
+              "type": "ollama-model",
+              "package": "qwen2.5-coder:7b"
+            },
+            "windows": {
+              "type": "ollama-model",
+              "package": "qwen2.5-coder:7b"
+            }
+          }
+        },
+        {
+          "capability": "llm.llama",
+          "name": "Llama 3.2 3B",
+          "size_mb": 2000,
+          "description": "general purpose small model",
+          "tier": "4",
+          "check": "model:llama3.2",
+          "install": {
+            "macos": {
+              "type": "ollama-model",
+              "package": "llama3.2"
+            },
+            "linux": {
+              "type": "ollama-model",
+              "package": "llama3.2"
+            },
+            "windows": {
+              "type": "ollama-model",
+              "package": "llama3.2"
+            }
+          }
+        },
+        {
+          "capability": "llm.nomic",
+          "name": "nomic-embed-text",
+          "size_mb": 274,
+          "description": "embeddings for RAG",
+          "tier": "4",
+          "check": "model:nomic-embed-text",
+          "install": {
+            "macos": {
+              "type": "ollama-model",
+              "package": "nomic-embed-text"
+            },
+            "linux": {
+              "type": "ollama-model",
+              "package": "nomic-embed-text"
+            },
+            "windows": {
+              "type": "ollama-model",
+              "package": "nomic-embed-text"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Workspace and shell profile",
+      "outcome": "A tidy ~/developer workspace and a shell you can read.",
+      "items": [
+        {
+          "capability": "ws.dirs",
+          "name": "Workspace folders",
+          "size_mb": 0,
+          "description": "a developer folder per kind of work",
+          "tier": "req",
+          "check": "file:~/developer",
+          "check_windows": "file:~/dev",
+          "install": {
+            "macos": {
+              "type": "action",
+              "package": "ws.dirs"
+            },
+            "linux": {
+              "type": "action",
+              "package": "ws.dirs"
+            },
+            "windows": {
+              "type": "action",
+              "package": "ws.dirs"
+            }
+          }
+        },
+        {
+          "capability": "ws.datastack",
+          "name": "Local data stack",
+          "size_mb": 0,
+          "description": "Postgres, MySQL, MariaDB, Redis, Chroma",
+          "tier": "2",
+          "check": "file:~/developer/data-stack/docker-compose.yml",
+          "check_windows": "file:~/dev/data-stack/docker-compose.yml",
+          "install": {
+            "macos": {
+              "type": "action",
+              "package": "ws.datastack"
+            },
+            "linux": {
+              "type": "action",
+              "package": "ws.datastack"
+            },
+            "windows": {
+              "type": "action",
+              "package": "ws.datastack"
+            }
+          }
+        },
+        {
+          "capability": "ws.shellprofile",
+          "name": "Shell profile",
+          "size_mb": 0,
+          "description": "PATH and aliases, inside a marked block",
+          "tier": "req",
+          "check": "marker:~/.zshrc|~/.bashrc|~/.bash_profile",
+          "check_windows": "file:~/.devsetup/profile-applied",
+          "install": {
+            "macos": {
+              "type": "action",
+              "package": "ws.shellprofile"
+            },
+            "linux": {
+              "type": "action",
+              "package": "ws.shellprofile"
+            },
+            "windows": {
+              "type": "action",
+              "package": "ws.shellprofile"
+            }
+          }
+        },
+        {
+          "capability": "ws.brewfile",
+          "name": "Brewfile snapshot",
+          "size_mb": 0,
+          "description": "rebuild this machine from one file",
+          "tier": "3",
+          "check": "file:~/developer/Brewfile",
+          "check_windows": "file:~/dev/winget-apps.json",
+          "install": {
+            "macos": {
+              "type": "action",
+              "package": "ws.brewfile"
+            },
+            "linux": {
+              "type": "na"
+            },
+            "windows": {
+              "type": "action",
+              "package": "ws.brewfile"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Finishing touches",
+      "outcome": "Trust your local certs, snapshot the machine, clean up.",
+      "items": [
+        {
+          "capability": "fin.mkcertca",
+          "name": "Trust the local CA",
+          "size_mb": 0,
+          "description": "browsers stop warning on localhost",
+          "tier": "2",
+          "check": "never",
+          "install": {
+            "macos": {
+              "type": "action",
+              "package": "fin.mkcertca"
+            },
+            "linux": {
+              "type": "action",
+              "package": "fin.mkcertca"
+            },
+            "windows": {
+              "type": "action",
+              "package": "fin.mkcertca"
+            }
+          }
+        },
+        {
+          "capability": "fin.defaults",
+          "name": "macOS tweaks",
+          "size_mb": 0,
+          "description": "faster key repeat, hidden files, screenshot folder",
+          "tier": "3",
+          "check": "never",
+          "check_windows": "na",
+          "install": {
+            "macos": {
+              "type": "action",
+              "package": "fin.defaults"
+            },
+            "linux": {
+              "type": "na"
+            },
+            "windows": {
+              "type": "na"
+            }
+          }
+        },
+        {
+          "capability": "fin.cleanup",
+          "name": "Cleanup",
+          "size_mb": 0,
+          "description": "clear package caches (no removals)",
+          "tier": "3",
+          "check": "never",
+          "install": {
+            "macos": {
+              "type": "action",
+              "package": "fin.cleanup"
+            },
+            "linux": {
+              "type": "action",
+              "package": "fin.cleanup"
+            },
+            "windows": {
+              "type": "action",
+              "package": "fin.cleanup"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

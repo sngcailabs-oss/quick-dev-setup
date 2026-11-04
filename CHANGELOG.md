@@ -19,6 +19,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   interactive `Version [latest]:` prompt. Pins are saved in state and profiles.
 - `lang.java` replaces `lang.java21`; Java now defaults to the latest LTS (25)
   and can be pinned to 21, 17, 27, etc.
+- `catalog.json` is now the single source of truth for phases, capabilities,
+  checks and per-OS installers. Both scripts read it; `jq` is a Phase 0
+  prerequisite for the Bash side.
+- `--self-update` / `-SelfUpdate` refreshes the `latest` / `stable` / `lts`
+  values in `catalog.json` from upstream release feeds.
 
 ### Changed
 

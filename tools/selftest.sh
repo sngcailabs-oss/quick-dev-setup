@@ -140,7 +140,13 @@ check "--phase without a tty and without --yes fails" "[ $? -eq 1 ]"
 reset_state
 "$script" --dry-run --yes --items shell.tree,shell.ripgrep >"$sandbox/items.txt" 2>&1
 check "--items selects tree"     "grep -qE '(brew install|apt-get install -y) tree' '$sandbox/items.txt'"
-check "--items selects ripgrep"  "grep -qE '(brew install|apt-get install -y) ripgrep' '$sandbox/items.txt'"
+if command -v rg >/dev/null 2>&1; then
+    check "--items skips an already-installed ripgrep" \
+          "! grep -qE '(brew install|apt-get install -y) ripgrep' '$sandbox/items.txt'"
+else
+    check "--items selects ripgrep" \
+          "grep -qE '(brew install|apt-get install -y) ripgrep' '$sandbox/items.txt'"
+fi
 check "--items excludes other phase-1 tools" "! grep -qE '(brew install|apt-get install -y) starship' '$sandbox/items.txt'"
 "$script" --dry-run --yes --items no.such.capability >/dev/null 2>&1
 check "--items rejects an unknown capability" "[ $? -eq 1 ]"
@@ -153,10 +159,18 @@ check "Python item installs the latest stable with --default" \
 "$script" --dry-run --yes --items lang.python312 >/dev/null 2>&1
 check "--items still accepts the old python312 key" "[ $? -eq 0 ]"
 "$script" --dry-run --yes --items lang.node >"$sandbox/latest.txt" 2>&1
-check "Node item installs the latest LTS" \
-      "grep -q 'fnm install --lts' '$sandbox/latest.txt'"
+check "Node item installs the catalog LTS" \
+      "grep -qE 'fnm install (--lts|[0-9])' '$sandbox/latest.txt'"
 "$script" --dry-run --yes --items lang.node22 >/dev/null 2>&1
 check "--items still accepts the old node22 key" "[ $? -eq 0 ]"
+
+# Pins override the catalog default for exactly one capability.
+"$script" --dry-run --yes --pin lang.python=3.12 --items lang.python >"$sandbox/pin.txt" 2>&1
+check "python pin installs the pinned version" "grep -q 'uv python install --default 3.12' '$sandbox/pin.txt'"
+"$script" --dry-run --yes --pin lang.node=22 --items lang.node >"$sandbox/pin.txt" 2>&1
+check "node pin installs the pinned version" "grep -q 'fnm install 22' '$sandbox/pin.txt'"
+"$script" --dry-run --yes --pin lang.java=21 --items lang.java >"$sandbox/pin.txt" 2>&1
+check "java pin installs the pinned major" "grep -q 'openjdk@21' '$sandbox/pin.txt'"
 
 # Phase headings must be present even in --yes mode.
 reset_state

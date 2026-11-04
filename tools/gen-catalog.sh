@@ -1,201 +1,163 @@
 #!/usr/bin/env bash
-# Generate docs/catalog.md from the real catalog and both resolver tables.
+# Generate docs/catalog.md from catalog.json.
 #
 #   ./tools/gen-catalog.sh > docs/catalog.md
 #   make catalog
 #
-# The reference is generated, not hand-written: a tool that exists in the
-# catalog but not in this page is a documentation bug, and CI catches it.
+# The reference is generated, not hand-written: an item in catalog.json that is
+# missing from this page is a documentation bug, and CI catches it.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "$here/.." && pwd)
+catalog="$here/../catalog.json"
 
-# shellcheck disable=SC2034  # read by lib/common.sh
-DEVSETUP_SOURCE_ONLY=1
-# shellcheck source=../lib/common.sh
-. "$root/lib/common.sh"
+exec python3 - "$catalog" <<'PY'
+import json
+import sys
 
-win_items=$(mktemp)
-win_map=$(mktemp)
-trap 'rm -f "$win_items" "$win_map"' EXIT
+catalog = json.load(open(sys.argv[1], encoding='utf-8'))
+items = [it for phase in catalog['phases'] for it in phase['items']]
+total = len(items)
 
-# Windows: Add-Item 'cap' 'Name' size 'desc' tier 'check'
-sed -nE "s/^[[:space:]]*Add-Item '([^']*)'.*[[:space:]]('req'|req|[0-9])[[:space:]]*'([^']*)'[[:space:]]*$/\1\t\2\t\3/p" \
-    "$root/devsetup.ps1" > "$win_items"
 
-# Windows: 'cap' = @('type','package')
-sed -nE "s/^[[:space:]]*'([^']*)'[[:space:]]*=[[:space:]]*@\('([^']*)','([^']*)'\).*/\1\t\2\t\3/p" \
-    "$root/devsetup.ps1" > "$win_map"
+def esc(value):
+    return str(value).replace('|', '\\|')
 
-# Escape the pipe character so values such as cmd:bat|batcat stay in one cell.
-esc() {
-    printf '%s' "$1" | sed 's/|/\\|/g'
-}
 
-# Turn "type|package|extra" into a short, readable cell.
-pretty_res() {
-    local line="$1" type pkg _
-    IFS='|' read -r type pkg _ <<< "$line"
-    case "$type" in
-        na|"")          printf '—' ;;
-        brew)           printf '`brew %s`' "$pkg" ;;
-        brew-tap)       printf '`brew tap %s`' "$pkg" ;;
-        cask)           printf '`brew --cask %s`' "$pkg" ;;
-        apt)            printf '`apt %s`' "$pkg" ;;
-        snap)           printf '`snap %s`' "$pkg" ;;
-        snap-classic)   printf '`snap %s --classic`' "$pkg" ;;
-        npm-g)          printf '`npm -g %s`' "$pkg" ;;
-        uv-py)          if [[ "$pkg" == "latest" ]]; then printf '`uv python install`'; else printf '`uv python %s`' "$pkg"; fi ;;
-        fnm-node)       if [[ "$pkg" == "lts" ]]; then printf '`fnm --lts`'; else printf '`fnm %s`' "$pkg"; fi ;;
-        ollama-model)   printf '`ollama %s`' "$pkg" ;;
-        script|script-tag) printf '`script`' ;;
-        git-clone)      printf '`git clone`' ;;
-        chrome)         printf '`chrome .deb`' ;;
-        action)         printf 'action' ;;
-        manual)         printf 'manual' ;;
-        *)              printf '`%s`' "$type" ;;
-    esac
-}
+def version_of(item, field='stable'):
+    v = item.get('version', {})
+    return v.get(field) or v.get('lts') or v.get('latest') or v.get('default') or ''
 
-pretty_win() {
-    local cap="$1" row type pkg check
-    row=$(grep -m1 "^${cap}	" "$win_map" 2>/dev/null || true)
-    if [[ -n "$row" ]]; then
-        IFS=$'\t' read -r _ type pkg <<< "$row"
-        case "$type" in
-            winget)  printf '`winget %s`' "$pkg" ;;
-            uv-py)   if [[ "$pkg" == "latest" ]]; then printf '`uv python install`'; else printf '`uv python %s`' "$pkg"; fi ;;
-            fnm-node) if [[ "$pkg" == "lts" ]]; then printf '`fnm --lts`'; else printf '`fnm %s`' "$pkg"; fi ;;
-            builtin) printf 'built-in' ;;
-            script)  printf '`script`' ;;
-            manual)  printf 'manual' ;;
-            action)  printf 'action' ;;
-            na)      printf '—' ;;
-            *)       printf '`%s`' "$type" ;;
-        esac
-        return
-    fi
-    # No WinMap entry: the Windows item is marked unavailable with check 'na'.
-    check=$(awk -F'\t' -v c="$cap" '$1 == c { print $3 }' "$win_items")
-    if [[ "$check" == "na" ]]; then printf '—'; else printf 'missing'; fi
-}
 
-tier_label() {
-    case "$1" in
-        req) printf 'req' ;;
-        *)   printf '%s' "$1" ;;
-    esac
-}
+def pretty(install, item):
+    kind = install.get('type', 'na')
+    pkg = str(install.get('package', ''))
+    pkg = pkg.replace('{version}', str(version_of(item)))
+    if kind == 'uv-py' and pkg == 'latest':
+        pkg = str(version_of(item, 'latest'))
+    if kind == 'fnm-node' and pkg == 'lts':
+        pkg = str(version_of(item, 'lts'))
+    extra = install.get('extra', '')
+    if kind == 'na':
+        return '—'
+    if kind == 'brew':
+        return f'`brew {pkg}`'
+    if kind == 'brew-tap':
+        return f'`brew tap {pkg}`'
+    if kind == 'cask':
+        return f'`brew --cask {pkg}`'
+    if kind == 'apt':
+        return f'`apt {pkg}`'
+    if kind == 'snap':
+        return f'`snap {pkg}`'
+    if kind == 'snap-classic':
+        return f'`snap {pkg} --classic`'
+    if kind == 'winget':
+        return f'`winget {pkg}`'
+    if kind == 'builtin':
+        return 'built-in'
+    if kind == 'npm-g':
+        return f'`npm -g {pkg}`'
+    if kind == 'uv-py':
+        return f'`uv python {pkg}`'
+    if kind == 'fnm-node':
+        return f'`fnm {pkg}`'
+    if kind == 'ollama-model':
+        return f'`ollama {pkg}`'
+    if kind in ('script', 'script-tag'):
+        return '`script`'
+    if kind == 'git-clone':
+        return '`git clone`'
+    if kind == 'chrome':
+        return '`chrome .deb`'
+    if kind == 'action':
+        return 'action'
+    if kind == 'manual':
+        return 'manual'
+    return f'`{kind}`'
 
-total=0
-for p in $(seq 1 10); do
-    load_catalog "$p"
-    total=$(( total + ${#CAT[@]} ))
-done
 
-cat <<HEADER
-# Catalog reference
+def tier_label(tier):
+    return 'req' if tier == 'req' else str(tier)
 
-Every installable capability, its tier, and the package each operating system
-actually uses. **Generated** by \`tools/gen-catalog.sh\` from \`lib/common.sh\`
-and \`devsetup.ps1\` — do not edit this file by hand.
 
-\`\`\`sh
-make catalog      # regenerate after changing the catalog
-\`\`\`
+print('# Catalog reference')
+print()
+print('Every installable capability, its tier, and the package each operating')
+print('system actually uses. **Generated** by `tools/gen-catalog.sh` from')
+print('`catalog.json` — do not edit this file by hand.')
+print()
+print('```sh')
+print('make catalog      # regenerate after changing catalog.json')
+print('```')
+print()
+print('## How a capability resolves')
+print()
+print('A capability key (`lang.node`) names **what** you need, never a package. The')
+print('resolver picks the best supported package for the OS, so the same key can mean')
+print('Homebrew on macOS, an official snap on Linux and winget on Windows.')
+print()
+print('| Cell | Meaning |')
+print('|---|---|')
+print('| `brew <pkg>` / `brew --cask <pkg>` | Homebrew formula or cask (macOS) |')
+print('| `apt <pkg>` / `snap <pkg>` | Debian/Ubuntu package or snap (Linux/WSL) |')
+print('| `winget <id>` | Windows Package Manager |')
+print('| built-in | already shipped with Windows (`tree.com`) |')
+print('| `script` / `git clone` / `chrome .deb` | vendor installer, cloned repo, or direct download |')
+print('| `action` / `manual` | a step inside devsetup / instructions for you |')
+print('| `any:cmd:x\\|app:C:\\...` | Windows check accepts a PATH command or a GUI install path |')
+print('| `—` | not available on that OS; the UI greys it out |')
+print()
+print('Tier: `req` always, `1` starter, `2` standard, `3` full, `4` ai.')
+print()
+print('Versioned items use `version.latest` / `version.stable` from `catalog.json`.')
+print('`--self-update` refreshes those values from upstream; a `--pin` overrides')
+print('the default for one run or profile.')
+print()
+print(f'{total} capabilities in total.')
+print()
 
-## How a capability resolves
+for phase in catalog['phases']:
+    print(f"## Phase {phase['id']} — {phase['title']}")
+    print()
+    print('| Capability | Name | Tier | macOS | Linux | Windows | Check (bash) | Check (Windows) |')
+    print('|---|---|---|---|---|---|---|---|')
+    for item in phase['items']:
+        check = str(item.get('check', '')).replace('{version}', str(version_of(item)))
+        win_check = str(item.get('check_windows', check)).replace('{version}', str(version_of(item)))
+        print('| `%s` | %s | %s | %s | %s | %s | `%s` | `%s` |' % (
+            item['capability'], esc(item['name']), tier_label(item['tier']),
+            pretty(item['install']['macos'], item), pretty(item['install']['linux'], item),
+            pretty(item['install']['windows'], item), esc(check), esc(win_check)))
+    print()
 
-A capability key (\`lang.node\`) names **what** you need, never a package. The
-resolver picks the best supported package for the OS, so the same key can mean
-Homebrew on macOS, an official snap on Linux and winget on Windows.
+print('## Available on only one OS')
+print()
+print('These are intentional. Use `na` on the other platforms rather than')
+print('forcing a package that does not fit.')
+print()
 
-| Cell | Meaning |
-|---|---|
-| \`brew <pkg>\` / \`brew --cask <pkg>\` | Homebrew formula or cask (macOS) |
-| \`apt <pkg>\` / \`snap <pkg>\` | Debian/Ubuntu package or snap (Linux/WSL) |
-| \`winget <id>\` | Windows Package Manager |
-| built-in | already shipped with Windows (\`tree.com\`) |
-| \`script\` / \`git clone\` / \`chrome .deb\` | vendor installer, cloned repo, or direct download |
-| \`action\` / \`manual\` | a step inside devsetup / instructions for you |
-| \`any:cmd:x\|app:C:\...\` | Windows check accepts a PATH command or a GUI install path |
-| \`—\` | not available on that OS; the UI greys it out |
+for label, key in (('macOS', 'macos'), ('Linux', 'linux'), ('Windows', 'windows')):
+    print(f'### {label} only')
+    print()
+    found = 0
+    for item in items:
+        available = [os_name for os_name in ('macos', 'linux', 'windows')
+                     if item['install'].get(os_name, {}).get('type', 'na') != 'na']
+        if available == [key]:
+            print(f"- `{item['capability']}` — {item['name']}")
+            found += 1
+    if not found:
+        print('- (none)')
+    print()
 
-Tier: \`req\` always, \`1\` starter, \`2\` standard, \`3\` full, \`4\` ai.
-
-\`py:latest\` and \`node:lts\` resolve at install time: the newest stable CPython
-supported by the installed \`uv\`, and the newest Node.js LTS through \`fnm\`.
-
-The **Check (bash)** and **Check (Windows)** columns are the actual probe
-expressions used by each implementation. They differ because paths and command
-names differ, and are generated from \`lib/common.sh\` and \`devsetup.ps1\`.
-
-$total capabilities in total.
-
-HEADER
-
-for p in $(seq 1 10); do
-    load_catalog "$p"
-    printf '## Phase %s — %s\n\n' "$p" "$(phase_title "$p")"
-    printf '| Capability | Name | Tier | macOS | Linux | Windows | Check (bash) | Check (Windows) |\n'
-    printf '|---|---|---|---|---|---|---|---|\n'
-    for i in "${!CAT[@]}"; do
-        IFS='|' read -r cap name _ _ tier check <<< "${CAT[$i]}"
-        mac=$(pretty_res "$(resolve_macos "$cap")")
-        lin=$(pretty_res "$(resolve_linux "$cap")")
-        win=$(pretty_win "$cap")
-        wcheck=$(awk -F'\t' -v c="$cap" '$1 == c { print $3 }' "$win_items")
-        [[ -z "$wcheck" ]] && wcheck='—'
-        printf '| `%s` | %s | %s | %s | %s | %s | `%s` | `%s` |\n' \
-            "$cap" "$(esc "$name")" "$(tier_label "$tier")" \
-            "$mac" "$lin" "$win" "$(esc "$check")" "$(esc "$wcheck")"
-    done
-    printf '\n'
-done
-
-# Quick reference: capabilities that exist on exactly one OS. These are the
-# entries a contributor must not "fix" by inventing a fake equivalent.
-printf '## Available on only one OS\n\n'
-printf 'These are intentional. Use `na|` on the other platforms rather than\n'
-printf 'forcing a package that does not fit.\n\n'
-
-for os_name in macOS Linux Windows; do
-    printf '### %s only\n\n' "$os_name"
-    found=0
-    for p in $(seq 1 10); do
-        load_catalog "$p"
-        for i in "${!CAT[@]}"; do
-            IFS='|' read -r cap name _ _ tier check <<< "${CAT[$i]}"
-            mac_raw=$(resolve_macos "$cap"); mac_type="${mac_raw%%|*}"
-            lin_raw=$(resolve_linux "$cap"); lin_type="${lin_raw%%|*}"
-            win_type=$(awk -F'\t' -v c="$cap" '$1 == c { print $2 }' "$win_map")
-            case "$os_name" in
-                macOS)   only=$([[ "$mac_type" != "na" ]] && [[ "$lin_type" == "na" ]] && [[ -z "$win_type" || "$win_type" == "na" ]] && echo 1 || true) ;;
-                Linux)   only=$([[ "$lin_type" != "na" ]] && [[ "$mac_type" == "na" ]] && [[ -z "$win_type" || "$win_type" == "na" ]] && echo 1 || true) ;;
-                Windows) only=$([[ "$win_type" != "na" && -n "$win_type" ]] && [[ "$mac_type" == "na" ]] && [[ "$lin_type" == "na" ]] && echo 1 || true) ;;
-            esac
-            if [[ "${only:-0}" == "1" ]]; then
-                printf -- '- `%s` — %s\n' "$cap" "$name"
-                found=$(( found + 1 ))
-            fi
-        done
-    done
-    if (( found == 0 )); then printf -- '- (none)\n'; fi
-    printf '\n'
-done
-
-cat <<'FOOTER'
-## Adding or changing a tool
-
-1. Add the item in `lib/common.sh` (`load_catalog`), in the right phase.
-2. Add a `resolve_macos` arm and a `resolve_linux` arm in the same file.
-   Use `na|` when the tool genuinely does not exist on that platform.
-3. Add the matching `Add-Item` line and, when installable, a `$Script:WinMap`
-   entry in `devsetup.ps1`. Keep the capability key identical.
-4. If the package needs a new installer type, add it to
-   `lib/platform-macos.sh` or `lib/platform-linux.sh` and wire it into
-   `install_capability` in `lib/common.sh`.
-5. Run `make catalog`, then `make test`. Parity, self-check and this page must
-   all agree.
-FOOTER
+print('## Adding or changing a tool')
+print()
+print('1. Add or edit the item in `catalog.json`, in the right phase.')
+print('2. Add `install.macos`, `install.linux` and `install.windows`.')
+print('   Use `{"type": "na"}` when the tool genuinely does not exist there.')
+print('3. Run `make catalog`, then `make test`. The schema check, docs and')
+print('   both scripts must agree.')
+print('4. For a versioned runtime, add a `version` object with `source`,')
+print('   `latest`, `stable`/`lts` and `pin`. Run `--self-update` to refresh it.')
+PY

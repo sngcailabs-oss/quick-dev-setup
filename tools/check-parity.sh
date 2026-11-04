@@ -1,51 +1,92 @@
 #!/usr/bin/env bash
-# Compare the capability catalogs of lib/common.sh and devsetup.ps1.
+# Validate catalog.json. Both scripts read the same file, so the old
+# bash-vs-PowerShell key comparison is now a schema check.
 #
-# The two implementations are allowed to differ in packages and checks, but the
-# set of capability keys must match, or a profile written on one platform will
-# silently skip tools on the other. Exit 1 on a mismatch, so CI can gate it.
+#   ./tools/check-parity.sh
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-sh_file="${1:-$here/../lib/common.sh}"
-ps_file="${2:-$here/../devsetup.ps1}"
+catalog="$here/../catalog.json"
 
-for f in "$sh_file" "$ps_file"; do
-    if [[ ! -f "$f" ]]; then
-        printf 'missing file: %s\n' "$f" >&2
-        exit 2
-    fi
-done
+exec python3 - "$catalog" <<'PY'
+import json
+import sys
 
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+path = sys.argv[1]
+try:
+    data = json.load(open(path, encoding='utf-8'))
+except Exception as exc:
+    print(f'catalog.json is not valid JSON: {exc}', file=sys.stderr)
+    sys.exit(1)
 
-# capability keys, one per line, sorted
-awk '
-    match($0, /add_item "[^"]+"/) {
-        s = substr($0, RSTART + 10, RLENGTH - 11)
-        print s
-    }
-' "$sh_file" | sort -u > "$tmp/bash.txt"
+problems = []
 
-awk '
-    match($0, /Add-Item '"'"'[^'"'"']+'"'"'/) {
-        s = substr($0, RSTART + 10, RLENGTH - 11)
-        print s
-    }
-' "$ps_file" | sort -u > "$tmp/ps.txt"
 
-printf 'bash catalogs: %s capabilities\n' "$(wc -l < "$tmp/bash.txt" | tr -d ' ')"
-printf 'ps1  catalogs: %s capabilities\n' "$(wc -l < "$tmp/ps.txt" | tr -d ' ')"
+def bad(message):
+    problems.append(message)
 
-status=0
-if ! diff -u "$tmp/bash.txt" "$tmp/ps.txt" > "$tmp/diff.txt"; then
-    printf '\ncapability keys differ:\n'
-    sed -e '1,2d' -e 's/^/  /' "$tmp/diff.txt"
-    status=1
-fi
 
-if [[ "$status" == "0" ]]; then
-    printf '\nok: capability keys match\n'
-fi
-exit "$status"
+if data.get('version') != 1:
+    bad('version must be 1')
+phases = data.get('phases')
+if not isinstance(phases, list) or not phases:
+    bad('phases must be a non-empty array')
+    phases = []
+
+seen = set()
+items = []
+for phase in phases:
+    pid = phase.get('id')
+    if not isinstance(pid, int):
+        bad('phase id must be a number')
+    for key in ('title', 'outcome'):
+        if not isinstance(phase.get(key), str) or not phase[key]:
+            bad(f'phase {pid}: {key} is required')
+    for item in phase.get('items', []):
+        items.append(item)
+        cap = item.get('capability')
+        if not isinstance(cap, str) or not cap:
+            bad(f'phase {pid}: item without capability')
+            continue
+        if cap in seen:
+            bad(f'duplicate capability: {cap}')
+        seen.add(cap)
+        for key in ('name', 'description', 'check'):
+            if not isinstance(item.get(key), str) or not item[key]:
+                bad(f'{cap}: {key} is required')
+        if not isinstance(item.get('size_mb'), int) or item['size_mb'] < 0:
+            bad(f'{cap}: size_mb must be a non-negative number')
+        if str(item.get('tier')) not in ('req', '1', '2', '3', '4'):
+            bad(f'{cap}: tier must be req or 1-4')
+        install = item.get('install')
+        if not isinstance(install, dict):
+            bad(f'{cap}: install is required')
+            continue
+        for os_name in ('macos', 'linux', 'windows'):
+            entry = install.get(os_name)
+            if not isinstance(entry, dict) or not isinstance(entry.get('type'), str):
+                bad(f'{cap}: install.{os_name}.type is required')
+        version = item.get('version')
+        if version is not None:
+            if not isinstance(version, dict):
+                bad(f'{cap}: version must be an object')
+            else:
+                if not isinstance(version.get('source'), str) or not version['source']:
+                    bad(f'{cap}: version.source is required')
+                if not isinstance(version.get('latest'), str) or not version['latest']:
+                    bad(f'{cap}: version.latest is required')
+                if not isinstance(version.get('pin'), bool):
+                    bad(f'{cap}: version.pin must be true or false')
+
+for cap in ('lang.python', 'lang.node', 'lang.java'):
+    if cap not in seen:
+        bad(f'missing versioned capability: {cap}')
+
+if problems:
+    print('catalog problems:')
+    for problem in problems:
+        print(f'  - {problem}')
+    sys.exit(1)
+
+print(f'catalog ok: {len(items)} capabilities across {len(phases)} phases')
+PY

@@ -34,7 +34,8 @@ param(
     [string]$Import,
     [switch]$Help,
     [string]$Items,
-    [string[]]$Pin
+    [string[]]$Pin,
+    [switch]$SelfUpdate
 )
 
 $ErrorActionPreference = 'Continue'
@@ -56,7 +57,6 @@ $Script:Sel = @()
 $Script:Inst = @()
 $Script:ItemFilter = @()
 $Script:ItemFilterGiven = $false
-$Script:JavaDefaultLts = '25'
 $Script:Pins = @{}
 $Script:PinCli = @{}
 
@@ -146,254 +146,110 @@ function Set-Skips {
     Save-State
 }
 
-# -- Catalog -----------------------------------------------------------------
-function Add-Item {
-    param($Capability, $Name, $SizeMB, $Description, $Tier, $Check)
-    $Script:Cat += [pscustomobject]@{
-        Capability  = $Capability
-        Name        = $Name
-        SizeMB      = [int]$SizeMB
-        Description = $Description
-        Tier        = "$Tier"
-        Check       = $Check
+# -- Catalog (catalog.json) --------------------------------------------------
+# One JSON file is the source of truth for phases, items, checks and per-OS
+# installers. PowerShell reads it with ConvertFrom-Json.
+$Script:CatalogFile = Join-Path $PSScriptRoot 'catalog.json'
+$Script:Catalog = $null
+$Script:CatalogIndex = @{}
+$Script:PhaseIndex = @{}
+
+function Load-CatalogData {
+    if ($Script:Catalog) { return }
+    if (-not (Test-Path $Script:CatalogFile)) {
+        Fail "catalog.json not found: $($Script:CatalogFile)"
+        exit 1
     }
+    $Script:Catalog = Get-Content -Raw $Script:CatalogFile | ConvertFrom-Json
+    $Script:CatalogIndex = @{}
+    $Script:PhaseIndex = @{}
+    foreach ($ph in $Script:Catalog.phases) {
+        $Script:PhaseIndex[[int]$ph.id] = $ph
+        foreach ($it in $ph.items) { $Script:CatalogIndex[$it.capability] = $it }
+    }
+}
+
+function Get-CatalogVersion {
+    param($Cap, $Field)
+    Load-CatalogData
+    $item = $Script:CatalogIndex[$Cap]
+    if (-not $item -or -not $item.version) { return '' }
+    switch ($Field) {
+        'default' { return $item.version.default }
+        'latest'  { return $item.version.latest }
+        'lts'     { return $item.version.lts }
+        'stable'  { return $item.version.stable }
+        'pin'     { return $item.version.pin }
+        'source'  { return $item.version.source }
+    }
+    return ''
 }
 
 function Get-PhaseTitle {
     param($p)
-    switch ($p) {
-        0  { 'Ready to install' }
-        1  { 'Comfortable terminal' }
-        2  { 'Git and GitHub' }
-        3  { 'Languages' }
-        4  { 'Node.js and AI agents' }
-        5  { 'Containers, Kubernetes and cloud' }
-        6  { 'Databases and local HTTPS' }
-        7  { 'Editors and apps' }
-        8  { 'Local AI models' }
-        9  { 'Workspace and shell profile' }
-        10 { 'Finishing touches' }
-    }
+    if ([int]$p -eq 0) { return 'Ready to install' }
+    Load-CatalogData
+    $ph = $Script:PhaseIndex[[int]$p]
+    if ($ph) { return $ph.title }
+    return ''
 }
 
 function Get-PhaseOutcome {
     param($p)
-    switch ($p) {
-        0  { 'Everything below can actually install.' }
-        1  { 'Move around and search the shell without fighting it.' }
-        2  { 'Clone a repo, commit as yourself, push to GitHub with no password.' }
-        3  { 'Run Python, Node, Java and Go projects.' }
-        4  { 'Use AI coding agents and the Node package ecosystem.' }
-        5  { 'docker compose up, and talk to Azure, AWS and Kubernetes.' }
-        6  { 'A real Postgres client and trusted HTTPS on localhost.' }
-        7  { 'An IDE, a browser and a terminal that stay out of your way.' }
-        8  { 'Run a language model offline, no API key, no bill.' }
-        9  { 'A tidy workspace and a PowerShell profile you can read.' }
-        10 { 'Trust local certs, snapshot the machine, clean up.' }
-    }
+    if ([int]$p -eq 0) { return 'Everything below can actually install.' }
+    Load-CatalogData
+    $ph = $Script:PhaseIndex[[int]$p]
+    if ($ph) { return $ph.outcome }
+    return ''
 }
 
 function Get-Catalog {
     param($p)
+    Load-CatalogData
     $Script:Cat = @()
-    switch ($p) {
-        1 {
-            Add-Item 'shell.starship'            'Starship'          10   'fast shell prompt with git status'          1   'cmd:starship'
-            Add-Item 'shell.fzf'                 'fzf'               3    'Ctrl-R fuzzy history, fuzzy file picker'    1   'cmd:fzf'
-            Add-Item 'shell.eza'                 'eza'               3    'ls with icons and colours'                  1   'cmd:eza'
-            Add-Item 'shell.bat'                 'bat'               5    'cat with syntax highlighting'               1   'cmd:bat'
-            Add-Item 'shell.ripgrep'             'ripgrep'           3    'fast text search with rg'                   1   'cmd:rg'
-            Add-Item 'shell.fd'                  'fd'                2    'fast, friendly file finder'                 1   'cmd:fd'
-            Add-Item 'shell.tree'                'tree'              1    'show a folder as a tree'                    1   'cmd:tree'
-            Add-Item 'shell.jq'                  'jq'                2    'read and format JSON'                       1   'cmd:jq'
-            Add-Item 'shell.htop'                'htop'              1    'interactive process viewer'                 1   'na'
-            Add-Item 'shell.tldr'                'tldr'              5    'example-first man pages'                    1   'cmd:tldr'
-            Add-Item 'shell.tmux'                'tmux'              1    'sessions that survive a disconnect'         1   'na'
-            Add-Item 'shell.zoxide'              'zoxide'            1    'z jumps to folders you use often'           1   'cmd:zoxide'
-            Add-Item 'shell.wget'                'wget'              5    'curl.exe already ships with Windows'        1   'na'
-            Add-Item 'shell.yq'                  'yq'                12   'read and format YAML'                       2   'cmd:yq'
-            Add-Item 'shell.direnv'              'direnv'            3    'per-folder environment loading'             2   'cmd:direnv'
-            Add-Item 'shell.zsh-autosuggestions' 'zsh-autosuggestions' 1  'not applicable, PowerShell predicts'        1   'na'
-            Add-Item 'shell.zsh-syntax-highlighting' 'zsh-syntax-highlighting' 1 'not applicable on Windows'             1   'na'
-            Add-Item 'shell.zsh-completions'     'zsh-completions'   2    'not applicable on Windows'                  2   'na'
+    $ph = $Script:PhaseIndex[[int]$p]
+    if (-not $ph) { return $Script:Cat }
+    foreach ($it in $ph.items) {
+        $check = if ($it.check_windows) { "$($it.check_windows)" } else { "$($it.check)" }
+        $v = ''
+        if ($it.version) {
+            $v = if ($it.version.stable) { "$($it.version.stable)" } elseif ($it.version.lts) { "$($it.version.lts)" } else { "$($it.version.default)" }
         }
-        2 {
-            Add-Item 'git.core'          'Git'              40   'Git for Windows, with OpenSSH'             'req' 'cmd:git'
-            Add-Item 'git.identity'      'Git identity'     0    'set your name and email once'              'req' 'gitcfg:user.email'
-            Add-Item 'git.sshkey'        'SSH key'          0    'Ed25519 key so GitHub stops asking for a password' 'req' 'file:~/.ssh/id_ed25519'
-            Add-Item 'git.gh'            'GitHub CLI'       30   'login, open PRs, read issues from the terminal' 1 'cmd:gh'
-            Add-Item 'git.delta'         'delta'            5    'side-by-side diffs you can actually read'   1    'cmd:delta'
-            Add-Item 'git.lfs'           'Git LFS'          5    'keep big binaries out of history'           2    'cmd:git-lfs'
-            Add-Item 'git.precommit'     'pre-commit'       10   'run linters before every commit'            2    'cmd:pre-commit'
-            Add-Item 'git.gnupg'         'GnuPG'            10   'sign commits, encrypt secrets'              3    'cmd:gpg'
-        }
-        3 {
-            Add-Item 'lang.uv'           'uv'               15   'fast Python installs and venvs'             'req' 'cmd:uv'
-            Add-Item 'lang.python'       'Python (latest)'  60   'latest stable CPython, managed by uv'       'req' 'py:latest'
-            Add-Item 'lang.fnm'          'fnm'              5    'fast Node version manager'                  'req' 'cmd:fnm'
-            Add-Item 'lang.node'         'Node.js (latest LTS)' 70 'latest LTS runtime'                       'req' 'node:lts'
-            Add-Item 'lang.java'         'OpenJDK (latest LTS)' 300 'latest Java LTS, pin for 21/17/etc'       2    'java:lts'
-            Add-Item 'lang.jenv'         'jenv'             1    'not needed: JAVA_HOME does this on Windows' 2    'na'
-            Add-Item 'lang.go'           'Go'               200  'Go toolchain'                               2    'cmd:go'
-            Add-Item 'lang.bun'          'Bun'              40   'fast JS runtime and package manager'        2    'cmd:bun'
-            Add-Item 'lang.pyenv'        'pyenv-win'        600  'compile older Pythons when a repo needs one' 3   'cmd:pyenv'
-            Add-Item 'lang.rust'         'Rust'             700  'rustup toolchain'                           3    'cmd:cargo'
-        }
-        4 {
-            Add-Item 'js.pnpm'           'pnpm'             10   'disk-efficient node packages'               1   'cmd:pnpm'
-            Add-Item 'js.typescript'     'TypeScript'       10   'tsc compiler'                               1   'cmd:tsc'
-            Add-Item 'js.tsnode'         'ts-node'          5    'run TypeScript without a build step'         2   'cmd:ts-node'
-            Add-Item 'ai.claude'         'Claude Code'      30   'Anthropic terminal coding agent'             2   'cmd:claude'
-            Add-Item 'ai.codex'          'Codex CLI'        30   'OpenAI terminal coding agent'                2   'cmd:codex'
-            Add-Item 'ai.opencode'       'OpenCode'         40   'open-source agent, works with any model provider' 2 'cmd:opencode'
-            Add-Item 'ai.jcode'          'jcode'            30   'Rust agent harness for multi-agent workflows' 2  'cmd:jcode'
-            Add-Item 'ai.copilot'        'Copilot CLI'      20   'GitHub Copilot in the terminal'              3   'cmd:copilot'
-        }
-        5 {
-            Add-Item 'ops.orbstack'      'OrbStack'         250  'macOS only, use Docker Desktop or WSL2'      1   'na'
-            Add-Item 'ops.docker'        'Docker Desktop'   1200 'containers plus the WSL2 backend'            1   'any:cmd:docker|app:C:\Program Files\Docker\Docker\Docker Desktop.exe'
-            Add-Item 'ops.kubectl'       'kubectl'          60   'talk to Kubernetes clusters'                 2   'cmd:kubectl'
-            Add-Item 'ops.helm'          'Helm'             20   'Kubernetes package manager'                  2   'cmd:helm'
-            Add-Item 'ops.lazydocker'    'lazydocker'       15   'terminal UI for containers'                  2   'cmd:lazydocker'
-            Add-Item 'ops.awscli'        'AWS CLI'          60   'AWS from the terminal'                       2   'cmd:aws'
-            Add-Item 'ops.k9s'           'k9s'              40   'terminal UI for Kubernetes'                  3   'cmd:k9s'
-            Add-Item 'ops.terraform'     'Terraform'        90   'infrastructure as code'                      3   'cmd:terraform'
-            Add-Item 'ops.flyctl'        'flyctl'           40   'deploy to Fly.io'                            3   'cmd:flyctl'
-            Add-Item 'ops.gcloud'        'Google Cloud SDK' 500  'gcloud and gsutil'                           3   'cmd:gcloud'
-            Add-Item 'ops.azure'         'Azure CLI'        400  'az from the terminal'                        3   'cmd:az'
-        }
-        6 {
-            Add-Item 'data.libpq'        'PostgreSQL 18'    400  'psql client and server'                      2   'any:cmd:psql|app:C:\Program Files\PostgreSQL\18\bin\psql.exe|app:%LOCALAPPDATA%\Programs\PostgreSQL\18\bin\psql.exe'
-            Add-Item 'data.rediscli'     'redis-cli'        10   'use the Redis container in the data stack'   2   'na'
-            Add-Item 'data.pgcli'        'pgcli'            15   'psql with autocomplete'                      2   'cmd:pgcli'
-            Add-Item 'data.mkcert'       'mkcert'           5    'trusted HTTPS on localhost'                  2   'cmd:mkcert'
-            Add-Item 'data.nss'          'NSS tools'        3    'bundled with Windows already'                2   'na'
-            Add-Item 'data.tableplus'    'TablePlus'        150  'database GUI'                                2   'any:cmd:tableplus|app:C:\Program Files\TablePlus\TablePlus.exe|app:%LOCALAPPDATA%\Programs\TablePlus\TablePlus.exe'
-        }
-        7 {
-            Add-Item 'app.chrome'        'Google Chrome'          250  'the browser everything is tested in'    1   'app:C:\Program Files\Google\Chrome\Application\chrome.exe|C:\Program Files (x86)\Google\Chrome\Application\chrome.exe'
-            Add-Item 'app.vscode'        'VS Code'                350  'editor with the extensions you need'    1   'any:cmd:code|app:%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe|app:C:\Program Files\Microsoft VS Code\Code.exe'
-            Add-Item 'app.warp'          'Warp'                   150  'macOS only, Windows Terminal ships built in' 1 'na'
-            Add-Item 'app.raycast'       'Raycast'                100  'macOS only, PowerToys Run is the equivalent' 1 'na'
-            Add-Item 'app.intellij'      'IntelliJ IDEA CE'       1200 'Java and Kotlin IDE'                    2   'any:cmd:idea|app:C:\Program Files\JetBrains\IntelliJ IDEA Community Edition*\bin\idea64.exe|app:%LOCALAPPDATA%\Programs\IntelliJ IDEA Community Edition*\bin\idea64.exe'
-            Add-Item 'app.iterm2'        'iTerm2'                 50   'macOS only'                             2   'na'
-            Add-Item 'app.obsidian'      'Obsidian'               200  'markdown notes for architecture docs'   3   'any:cmd:obsidian|app:%LOCALAPPDATA%\Obsidian\Obsidian.exe|app:C:\Program Files\Obsidian\Obsidian.exe'
-            Add-Item 'app.postman'       'Postman'                250  'API testing GUI'                        3   'any:cmd:postman|app:%LOCALAPPDATA%\Postman\Postman.exe|app:C:\Program Files\Postman\Postman.exe'
-            Add-Item 'app.stats'         'Stats'                  15   'macOS only'                             3   'na'
-            Add-Item 'app.rectangle'     'Rectangle'              15   'macOS only, PowerToys FancyZones is the equivalent' 3 'na'
-            Add-Item 'app.alt-tab'       'AltTab'                 10   'macOS only, Alt-Tab is built in on Windows' 3 'na'
-            Add-Item 'app.dbeaver'       'DBeaver CE'             400  'universal database GUI'                 3   'any:cmd:dbeaver|app:C:\Program Files\DBeaver\dbeaver.exe|app:%LOCALAPPDATA%\DBeaver\dbeaver.exe'
-            Add-Item 'app.ulauncher'     'Ulauncher'              20   'Linux only, PowerToys Run is the equivalent' 3 'na'
-            Add-Item 'macos.mas'         'mas'                    5    'macOS only'                             3   'na'
-            Add-Item 'macos.swiftlint'   'SwiftLint'              20   'macOS only'                             3   'na'
-            Add-Item 'macos.xcbeautify'  'xcbeautify'             5    'macOS only'                             3   'na'
-        }
-        8 {
-            Add-Item 'llm.ollama'        'Ollama'            500  'run LLMs locally'                           4   'any:cmd:ollama|app:%LOCALAPPDATA%\Programs\Ollama\ollama.exe'
-            Add-Item 'llm.qwen'          'Qwen2.5 Coder 7B'  4700 'best small coding model'                    4   'model:qwen2.5-coder'
-            Add-Item 'llm.llama'         'Llama 3.2 3B'      2000 'general purpose small model'                4   'model:llama3.2'
-            Add-Item 'llm.nomic'         'nomic-embed-text'  274  'embeddings for RAG'                         4   'model:nomic-embed-text'
-        }
-        9 {
-            Add-Item 'ws.dirs'           'Workspace folders' 0    'a dev folder with one folder per kind of work' 'req' 'file:~/dev'
-            Add-Item 'ws.datastack'      'Local data stack'  0    'Postgres, MySQL, MariaDB, Redis, Chroma'     2    'file:~/dev/data-stack/docker-compose.yml'
-            Add-Item 'ws.shellprofile'   'PowerShell profile' 0   'PATH and aliases, inside a marked block'     'req' 'file:~/.devsetup/profile-applied'
-            Add-Item 'ws.brewfile'       'winget snapshot'   0    'rebuild this machine from one file'          3    'file:~/dev/winget-apps.json'
-        }
-        10 {
-            Add-Item 'fin.mkcertca'      'Trust the local CA' 0   'browsers stop warning on localhost'          2    'never'
-            Add-Item 'fin.defaults'      'Windows tweaks'     0   'not applied automatically on Windows'        3    'na'
-            Add-Item 'fin.cleanup'       'Cleanup'            0   'clear temp files and old installers'         1    'never'
+        if ($check -match '\{version\}') { $check = $check -replace '\{version\}', $v }
+        $Script:Cat += [pscustomobject]@{
+            Capability = $it.capability
+            Name       = $it.name
+            SizeMB     = [int]$it.size_mb
+            Description = $it.description
+            Tier       = "$($it.tier)"
+            Check      = $check
+            PostInstall = $it.post_install
         }
     }
     return $Script:Cat
 }
 
-# -- Windows package map: capability -> @(type, package) ---------------------
-$Script:WinMap = @{
-    'shell.starship'            = @('winget','Starship.Starship')
-    'shell.fzf'                 = @('winget','junegunn.fzf')
-    'shell.eza'                 = @('winget','eza-community.eza')
-    'shell.bat'                 = @('winget','sharkdp.bat')
-    'shell.ripgrep'             = @('winget','BurntSushi.ripgrep.MSVC')
-    'shell.fd'                  = @('winget','sharkdp.fd')
-    'shell.tree'                = @('builtin','tree.com')
-    'shell.jq'                  = @('winget','jqlang.jq')
-    'shell.tldr'                = @('winget','tldr-pages.tlrc')
-    'shell.zoxide'              = @('winget','ajeetdsouza.zoxide')
-    'shell.yq'                  = @('winget','MikeFarah.yq')
-    'shell.direnv'              = @('winget','direnv.direnv')
-    'git.core'                  = @('winget','Git.Git')
-    'git.identity'              = @('action','git.identity')
-    'git.sshkey'                = @('action','git.sshkey')
-    'git.gh'                    = @('winget','GitHub.cli')
-    'git.delta'                 = @('winget','dandavison.delta')
-    'git.lfs'                   = @('winget','GitHub.GitLFS')
-    'git.precommit'             = @('uv-tool','pre-commit')
-    'git.gnupg'                 = @('winget','GnuPG.GnuPG')
-    'lang.uv'                   = @('winget','astral-sh.uv')
-    'lang.python'               = @('uv-py','latest')
-    'lang.fnm'                  = @('winget','Schniz.fnm')
-    'lang.node'                 = @('fnm-node','lts')
-    'lang.java'                 = @('winget','EclipseAdoptium.Temurin.25.JDK')
-    'lang.go'                   = @('winget','GoLang.Go')
-    'lang.bun'                  = @('winget','Oven-sh.Bun')
-    'lang.pyenv'                = @('manual','Install pyenv-win from https://github.com/pyenv-win/pyenv-win')
-    'lang.rust'                 = @('winget','Rustlang.Rustup')
-    'js.pnpm'                   = @('winget','pnpm.pnpm')
-    'js.typescript'             = @('npm-g','typescript')
-    'js.tsnode'                 = @('npm-g','ts-node')
-    'ai.claude'                 = @('npm-g','@anthropic-ai/claude-code')
-    'ai.codex'                  = @('npm-g','@openai/codex')
-    'ai.opencode'               = @('npm-g','opencode-ai')
-    'ai.jcode'                  = @('manual','Install jcode from https://github.com/1jehuang/jcode')
-    'ai.copilot'                = @('npm-g','@github/copilot')
-    'ops.docker'                = @('winget','Docker.DockerDesktop')
-    'ops.kubectl'               = @('winget','Kubernetes.kubectl')
-    'ops.helm'                  = @('winget','Helm.Helm')
-    'ops.lazydocker'            = @('winget','JesseDuffield.Lazydocker')
-    'ops.awscli'                = @('winget','Amazon.AWSCLI')
-    'ops.k9s'                   = @('winget','Derailed.k9s')
-    'ops.terraform'             = @('winget','Hashicorp.Terraform')
-    'ops.flyctl'                = @('winget','Fly-io.flyctl')
-    'ops.gcloud'                = @('winget','Google.CloudSDK')
-    'ops.azure'                 = @('winget','Microsoft.AzureCLI')
-    'data.libpq'                = @('winget','PostgreSQL.PostgreSQL.18')
-    'data.pgcli'                = @('uv-tool','pgcli')
-    'data.mkcert'               = @('winget','FiloSottile.mkcert')
-    'data.tableplus'            = @('winget','TablePlus.TablePlus')
-    'app.dbeaver'               = @('winget','DBeaver.DBeaver.Community')
-    'app.chrome'                = @('winget','Google.Chrome')
-    'app.vscode'                = @('winget','Microsoft.VisualStudioCode')
-    'app.intellij'              = @('winget','JetBrains.IntelliJIDEA.Community')
-    'app.obsidian'              = @('winget','Obsidian.Obsidian')
-    'app.postman'               = @('winget','Postman.Postman')
-    'llm.ollama'                = @('winget','Ollama.Ollama')
-    'llm.qwen'                  = @('ollama-model','qwen2.5-coder:7b')
-    'llm.llama'                 = @('ollama-model','llama3.2')
-    'llm.nomic'                 = @('ollama-model','nomic-embed-text')
-    'ws.dirs'                   = @('action','ws.dirs')
-    'ws.datastack'              = @('action','ws.datastack')
-    'ws.shellprofile'           = @('action','ws.shellprofile')
-    'ws.brewfile'               = @('action','ws.brewfile')
-    'fin.mkcertca'              = @('action','fin.mkcertca')
-    'fin.cleanup'               = @('action','fin.cleanup')
-}
-
 function Resolve-Capability {
     param($cap)
-    if (-not $Script:WinMap.ContainsKey($cap)) { return @('na','') }
-    $r = @($Script:WinMap[$cap])
+    Load-CatalogData
+    $it = $Script:CatalogIndex[$cap]
+    if (-not $it) { return @('na','') }
+    $inst = $it.install.windows
+    $type = if ($inst.type) { "$($inst.type)" } else { 'na' }
+    $pkg = if ($inst.package) { "$($inst.package)" } else { '' }
+    $extra = if ($inst.extra) { "$($inst.extra)" } else { '' }
     $pin = Get-Pin $cap
-    switch ($cap) {
-        'lang.python' { if ($pin) { $r[1] = $pin } }
-        'lang.node'   { if ($pin) { $r[1] = $pin } }
-        'lang.java' {
-            $ver = if ($pin -and $pin -ne 'lts') { $pin } else { $Script:JavaDefaultLts }
-            $r = @('winget', "EclipseAdoptium.Temurin.$ver.JDK")
-        }
+    if ($cap -in @('lang.python', 'lang.node')) {
+        if ($pin) { $pkg = $pin }
+        elseif ($pkg -eq 'latest') { $pkg = Get-CatalogVersion $cap 'latest' }
+        elseif ($pkg -eq 'lts') { $pkg = Get-CatalogVersion $cap 'lts' }
     }
-    return $r
+    if ($pkg -match '\{version\}') {
+        $v = if ($pin -and $pin -ne 'lts') { $pin } else { Get-CatalogVersion $cap 'stable' }
+        if (-not $v) { $v = Get-CatalogVersion $cap 'default' }
+        $pkg = $pkg -replace '\{version\}', "$v"
+    }
+    return @($type, $pkg, $extra)
 }
 
 # -- Path refresh ------------------------------------------------------------
@@ -461,18 +317,9 @@ function Get-JavaMajor {
     return ''
 }
 
-# `uv python list` includes the versions bundled with the installed uv, so this
-# needs no network.
+# The versions live in catalog.json; --self-update refreshes them.
 function Get-LatestPythonVersion {
-    # No hardcoded fallback: without uv we cannot know what "latest" means,
-    # and guessing an old version is worse than failing with a clear message.
-    if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { return $null }
-    $versions = @()
-    foreach ($line in (& uv python list 2>$null)) {
-        if ("$line" -match '^\s*cpython-(\d+\.\d+)\.\d+-') { $versions += $Matches[1] }
-    }
-    if ($versions.Count -eq 0) { return $null }
-    return ($versions | Sort-Object { [version]$_ } -Descending | Select-Object -First 1)
+    return (Get-CatalogVersion 'lang.python' 'latest')
 }
 
 function Test-UvPythonInstalled {
@@ -609,11 +456,11 @@ function Test-Check {
             if (-not (Get-Command fnm -ErrorAction SilentlyContinue)) { return $false }
             $want = $arg
             if ($want -eq 'lts') {
-                $pin = Get-Pin $Cap
-                if ($pin) { $want = $pin }
+                $want = Get-Pin $Cap
+                if (-not $want) { $want = Get-CatalogVersion 'lang.node' 'lts' }
             }
+            if (-not $want) { return $false }
             $list = & fnm list 2>$null
-            if ($want -eq 'lts') { return [bool]($list | Select-String -Pattern 'lts-latest' -Quiet) }
             $pat = [regex]::Escape($want)
             return [bool]($list | Select-String -Pattern "v$pat([.][0-9]|\s|$)" -Quiet)
         }
@@ -645,9 +492,8 @@ function Test-Check {
         'java'   {
             $want = $arg
             if ($want -eq 'lts') {
-                $pin = Get-Pin $Cap
-                if (-not $pin -or $pin -eq 'lts') { $pin = $Script:JavaDefaultLts }
-                $want = $pin
+                $want = Get-Pin $Cap
+                if (-not $want -or $want -eq 'lts') { $want = Get-CatalogVersion 'lang.java' 'stable' }
             }
             return ((Get-JavaMajor) -eq $want)
         }
@@ -1167,9 +1013,7 @@ function Test-UpdateCapable {
 }
 
 function Get-LatestNodeLts {
-    if (-not (Get-Command fnm -ErrorAction SilentlyContinue)) { return $null }
-    $v = (& fnm list-remote --lts --latest 2>$null | Select-Object -Last 1)
-    return ("$v" -replace '^v', '').Trim()
+    return (Get-CatalogVersion 'lang.node' 'lts')
 }
 
 function Get-FnmDefaultVersion {
@@ -1382,6 +1226,84 @@ function Invoke-UpdateMode {
     else { Warn "$failed of $($chosen.Count) could not be updated." }
     Write-Host ''
     return $failed
+}
+
+# -- Catalog self-update -----------------------------------------------------
+function Invoke-SelfUpdate {
+    Info 'Checking upstream versions...'
+    try {
+        $python = Invoke-RestMethod 'https://endoflife.date/api/python.json'
+        $node = Invoke-RestMethod 'https://endoflife.date/api/nodejs.json'
+        $java = Invoke-RestMethod 'https://endoflife.date/api/eclipse-temurin.json'
+        $pg = Invoke-RestMethod 'https://endoflife.date/api/postgresql.json'
+    }
+    catch {
+        Fail 'Could not fetch upstream version information.'
+        Step 'Check your network and try again; catalog.json was not changed.'
+        return $false
+    }
+
+    $py = ($python | Where-Object { $_.cycle -like '3.*' } | Select-Object -First 1).latest
+    $nodeLatest = $node[0].latest
+    $nodeLts = ($node | Where-Object { $_.lts -ne $false } | Sort-Object { [datetime]$_.lts } | Select-Object -Last 1).latest
+    $javaLatest = $java[0].cycle
+    $javaLts = ($java | Where-Object { $_.lts -eq $true } | Select-Object -First 1).cycle
+    $pgLatest = $pg[0].latest
+    $pgStable = $pg[0].cycle
+
+    if (-not $py -or -not $nodeLts -or -not $javaLts -or -not $pgLatest) {
+        Fail 'Could not read upstream version information.'
+        return $false
+    }
+
+    Write-Host ''
+    Write-Host ('  {0,-24} {1}' -f 'Python latest:', $py)
+    Write-Host ('  {0,-24} {1}' -f 'Node latest:', $nodeLatest)
+    Write-Host ('  {0,-24} {1}' -f 'Node LTS:', $nodeLts)
+    Write-Host ('  {0,-24} {1}' -f 'Java latest:', $javaLatest)
+    Write-Host ('  {0,-24} {1}' -f 'Java LTS:', $javaLts)
+    Write-Host ('  {0,-24} {1}' -f 'PostgreSQL latest:', $pgLatest)
+    Write-Host ('  {0,-24} {1}' -f 'PostgreSQL major:', $pgStable)
+    Write-Host ''
+
+    if ($Script:DryRun) {
+        Info 'Dry run: catalog.json was not changed.'
+        return $true
+    }
+    if (-not $Script:AssumeYes) {
+        $go = Read-Host '  Update catalog.json to these versions? [Y/n]'
+        if ($go -and $go -notmatch '^[Yy]') { Info 'Cancelled.'; return $true }
+    }
+
+    foreach ($item in $Script:CatalogIndex.Values) {
+        if (-not $item.version) { continue }
+        switch ($item.version.source) {
+            'python' {
+                $item.version.latest = $py
+                $item.version.stable = $py
+            }
+            'nodejs' {
+                $item.version.latest = $nodeLatest
+                $item.version.lts = $nodeLts
+                $item.version.stable = $nodeLts
+            }
+            'eclipse-temurin' {
+                $item.version.latest = $javaLatest
+                $item.version.lts = $javaLts
+                $item.version.stable = $javaLts
+            }
+            'postgresql' {
+                $item.version.latest = $pgLatest
+                $item.version.stable = $pgStable
+            }
+        }
+    }
+
+    $json = $Script:Catalog | ConvertTo-Json -Depth 20
+    Write-TextFile $Script:CatalogFile (($json -replace "`r", '') -split "`n")
+    Success 'catalog.json updated'
+    Step 'Commit catalog.json so other machines use the same versions.'
+    return $true
 }
 
 # -- Phase screen ------------------------------------------------------------
@@ -1950,12 +1872,19 @@ function Invoke-ImportProfile {
         if ($line -match '^capability') { continue }
         if ($line -match '^#') { continue }
         if ($line -match '^([^\t]+)\t([01])(?:\t(.*))?$') {
-            $cap = ConvertTo-CanonicalCapability $Matches[1]
+            $orig = $Matches[1]
+            $cap = ConvertTo-CanonicalCapability $orig
             $Script:Overrides[$cap] = [int]$Matches[2]
-            if ($Matches.Count -gt 3 -and $Matches[3]) {
-                $ver = $Matches[3].Trim()
-                if (Test-PinValue $cap $ver) { Set-Pin $cap $ver }
+            $ver = ''
+            if ($Matches.Count -gt 3 -and $Matches[3]) { $ver = $Matches[3].Trim() }
+            if (-not $ver) {
+                switch ($orig) {
+                    'lang.python312' { $ver = '3.12' }
+                    'lang.node22'    { $ver = '22' }
+                    'lang.java21'    { $ver = '21' }
+                }
             }
+            if ($ver -and (Test-PinValue $cap $ver)) { Set-Pin $cap $ver }
             $count++
         }
     }
@@ -2214,6 +2143,7 @@ function Show-Advanced {
     Write-Host '   4  Verify           re-check and fix stale progress'
     Write-Host '   5  Export profile'
     Write-Host '   6  Reset progress'
+    Write-Host '   7  Update catalog versions'
     Write-Host ''
     $c = Read-Host '  Choose'
     switch ("$c") {
@@ -2230,6 +2160,7 @@ function Show-Advanced {
         '4' { Invoke-Verify; Show-Status }
         '5' { Invoke-Export $Script:ProfileFile | Out-Null }
         '6' { Invoke-Reset }
+        '7' { Invoke-SelfUpdate | Out-Null }
         default { Info 'Nothing chosen.' }
     }
 }
@@ -2243,9 +2174,10 @@ USAGE
   devsetup.ps1 -Preset starter       starter | standard | full | ai | custom
   devsetup.ps1 -Phase 3              run just one phase (0-10)
   devsetup.ps1 -Items a,b            only these capability keys
-  devsetup.ps1 -Pin cap=version      pin a runtime (lang.python=3.12, lang.node=22, lang.java=21)
+  devsetup.ps1 -Pin cap=version      pin runtimes; separate several with commas
   devsetup.ps1 -Audit                what is installed, what is missing
   devsetup.ps1 -Update               update installed tools, pick which ones
+  devsetup.ps1 -SelfUpdate           refresh latest/stable versions in catalog.json
   devsetup.ps1 -Project <dir>        what does this repo need
   devsetup.ps1 -Export <file>        save your choices for another machine
   devsetup.ps1 -Import <file>        apply saved choices
@@ -2311,12 +2243,18 @@ if ($Preset -and -not $Script:DryRun -and -not $Script:ReadOnly) {
 
 if ($Help)    { Show-Help; exit 0 }
 
+Load-CatalogData
+
 if ($Items) {
     if (-not (Test-ItemFilter $Items)) { exit 1 }
     $Script:ItemFilter = @($Items -split '[,\s]+' | Where-Object { $_ } | ForEach-Object { ConvertTo-CanonicalCapability $_ })
     $Script:ItemFilterGiven = $true
 }
 if ($Audit)   { Invoke-Audit; exit 0 }
+if ($SelfUpdate) {
+    Invoke-SelfUpdate | Out-Null
+    exit 0
+}
 if ($Update)  {
     $updateFailed = Invoke-UpdateMode
     if ($updateFailed -gt 0) { exit 1 }

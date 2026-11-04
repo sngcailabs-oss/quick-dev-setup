@@ -193,7 +193,8 @@ No package manager, no runtime, no dependencies beyond the shell.
 devsetup.sh             compatibility dispatcher
 devsetup-macos.sh       macOS entrypoint
 devsetup-linux.sh       Linux / WSL entrypoint
-lib/common.sh           catalog, phases, UI, state, presets (shared)
+catalog.json            single source: phases, items, checks, per-OS installers
+lib/common.sh           JSON reader, phases, UI, state, presets (shared)
 lib/platform-macos.sh   CLT, Rosetta, Homebrew, keg-only tools
 lib/platform-linux.sh   apt, snap, repositories, sudo
 devsetup.ps1            Windows
@@ -201,14 +202,14 @@ docs/catalog.md         per-OS capability reference (generated)
 setup-guide.md          the detailed guide
 tools/selftest.sh       test harness for macOS and Linux
 tools/selftest.ps1      test harness for Windows
-tools/check-parity.sh   compares the two catalogs
+tools/check-parity.sh   validates catalog.json
 tools/gen-catalog.sh    regenerates docs/catalog.md
 ```
 
-The catalog of what to install is shared as OS-neutral capability keys
-(`lang.node`), with a per-OS resolver deciding how. That is what keeps the
-platforms from drifting and what makes an exported profile portable. The
-platform files contain only the parts that genuinely differ; every screen,
+The catalog of what to install lives in **`catalog.json`** as OS-neutral
+capability keys (`lang.node`), with a per-OS resolver deciding how. That is what
+keeps the platforms from drifting and what makes an exported profile portable.
+The platform files contain only the parts that genuinely differ; every screen,
 phase and state key is shared.
 
 A capability key does not force the same package everywhere. Each resolver picks
@@ -218,8 +219,11 @@ macOS launcher, DBeaver on Linux/Windows where TablePlus is the macOS database
 GUI, and Rectangle/AltTab/mas/SwiftLint/xcbeautify only where they make sense.
 
 The full matrix — every capability, its tier, and the macOS/Linux/Windows
-package — is in **[docs/catalog.md](docs/catalog.md)**. It is generated from the
-catalog, so it cannot drift.
+package — is in **[docs/catalog.md](docs/catalog.md)**. It is generated from
+`catalog.json`, so it cannot drift.
+
+`--self-update` refreshes the `latest`/`stable`/`lts` values in `catalog.json`
+from upstream release feeds, without touching installed tools.
 
 ---
 
@@ -227,7 +231,7 @@ catalog, so it cannot drift.
 
 ```sh
 ./tools/selftest.sh                 # macOS / Linux, runs in a throwaway home
-./tools/check-parity.sh             # catalog keys must match across platforms
+./tools/check-parity.sh             # validates catalog.json
 ```
 
 ```powershell

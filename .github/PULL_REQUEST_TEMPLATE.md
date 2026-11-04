@@ -24,10 +24,9 @@
 
 ## If this adds or changes a tool
 
-- [ ] `lib/common.sh` catalog line (capability, name, size, description, tier, check)
-- [ ] `lib/common.sh` resolver for macOS **and** Linux (or `na|` with a reason)
-- [ ] Installer added to `lib/platform-macos.sh` / `lib/platform-linux.sh` if the type is new
-- [ ] `devsetup.ps1` catalog line and `$Script:WinMap` entry
+- [ ] `catalog.json` item (capability, name, size, description, tier, check)
+- [ ] `catalog.json` `install` objects for macOS, Linux **and** Windows (or `na`)
+- [ ] Installer added to the platform file or `devsetup.ps1` if the type is new
 - [ ] The check actually passes once the tool is installed, and fails before
 - [ ] `DEVSETUP_OS_OVERRIDE=macos ./devsetup.sh --dry-run --yes --phase <N>` shows the right plan
 

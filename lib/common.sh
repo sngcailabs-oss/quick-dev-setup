@@ -36,10 +36,6 @@ set -euo pipefail
 VERSION="1.0.0"
 PROG="devsetup"
 
-# Default Java when the user does not pin a major. This is the current LTS,
-# not the newest GA release; users can --pin lang.java=27 for that.
-JAVA_DEFAULT_LTS="${JAVA_DEFAULT_LTS:-25}"
-
 DRY_RUN=0
 ASSUME_YES=0
 PRESET="standard"
@@ -175,345 +171,189 @@ bootstrap_path() {
     export PATH="$HOME/.local/share/fnm:$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.bun/bin:$HOME/go/bin:$HOME/.jenv/bin:$PATH"
 }
 
-# ── Catalog ─────────────────────────────────────────────────────────────────
-# Item format:  capability | name | size_mb | description | tier | check
-#   tier:  req  = always pre-selected
-#          1    = Starter      2 = Standard     3 = Full       4 = AI
-#   check: cmd:<binary> · pkg: · app:<path> · file:<path> · marker:<path>
-#          node:<major>|lts · py:<version>|latest · model:<name> · gitcfg:<key>
-#          java:lts|java:<major> · never (always available, e.g. an action)
-CAT=()
-add_item() { CAT[${#CAT[@]}]="$1|$2|$3|$4|$5|$6"; }
+# ── Catalog (catalog.json) ───────────────────────────────────────────────────
+# One JSON file is the source of truth for phases, items, checks and per-OS
+# installers. The shell reads it with jq; PowerShell uses ConvertFrom-Json.
+DEVSETUP_ROOT="${DEVSETUP_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+CATALOG_FILE="${DEVSETUP_CATALOG:-$DEVSETUP_ROOT/catalog.json}"
+CATALOG_TSV=""
+PHASE_TITLE=()
+PHASE_OUTCOME=()
+
+require_jq() {
+    if has_cmd jq; then return 0; fi
+    error "jq is required to read catalog.json."
+    step "Install it first: brew install jq (macOS) or sudo apt-get install jq (Linux)."
+    return 1
+}
+
+ensure_jq() {
+    has_cmd jq && return 0
+    if [[ "$DRY_RUN" == "1" || "$READ_ONLY" == "1" ]]; then
+        require_jq || exit 3
+    fi
+    info "Installing jq (required for catalog.json)..."
+    case "$OS" in
+        macos)
+            if ! has_cmd brew; then run_preflight; fi
+            install_brew jq "jq" || { require_jq || exit 3; }
+            ;;
+        linux|wsl)
+            if has_cmd apt-get; then
+                install_apt jq "jq" || { require_jq || exit 3; }
+            elif has_cmd snap; then
+                install_snap jq "jq" || { require_jq || exit 3; }
+            else
+                require_jq || exit 3
+            fi
+            ;;
+        *)
+            require_jq || exit 3
+            ;;
+    esac
+    bootstrap_path
+    require_jq || exit 3
+}
+
+load_catalog_data() {
+    require_jq || return 1
+    if [[ ! -f "$CATALOG_FILE" ]]; then
+        error "catalog.json not found: $CATALOG_FILE"
+        return 1
+    fi
+    if ! jq -e '.version == 1 and (.phases | type == "array")' "$CATALOG_FILE" >/dev/null 2>&1; then
+        error "catalog.json is not valid (version 1 expected)"
+        return 1
+    fi
+    CATALOG_TSV=$(jq -r '
+        .phases[] as $p
+        | $p.items[]
+        | [
+            $p.id, .capability, .name, (.size_mb|tostring), .description, .tier,
+            .check, (.check_windows // .check),
+            (.install.macos.type // "na"), (.install.macos.package // ""), (.install.macos.extra // ""),
+            (.install.linux.type // "na"), (.install.linux.package // ""), (.install.linux.extra // ""),
+            (.install.windows.type // "na"), (.install.windows.package // ""), (.install.windows.extra // ""),
+            (.version.default // ""), (.version.latest // ""), (.version.lts // ""),
+            (.version.stable // ""), ((.version.pin // false)|tostring), (.version.source // ""),
+            (.post_install // "")
+          ]
+        | @tsv
+    ' "$CATALOG_FILE")
+    PHASE_TITLE=(); PHASE_OUTCOME=()
+    while IFS=$'\t' read -r id title outcome; do
+        PHASE_TITLE[id]="$title"
+        PHASE_OUTCOME[id]="$outcome"
+    done < <(jq -r '.phases[] | [.id, .title, .outcome] | @tsv' "$CATALOG_FILE")
+}
+
+catalog_row() {
+    printf '%s\n' "$CATALOG_TSV" | awk -F'\t' -v c="$1" '$2==c{print; exit}'
+}
+
+catalog_phase_rows() {
+    printf '%s\n' "$CATALOG_TSV" | awk -F'\t' -v p="$1" '$1==p'
+}
 
 load_catalog() {
     CAT=()
-    case "$1" in
-    1)  add_item "shell.starship"              "Starship"              10   "fast shell prompt with git status"               1   "cmd:starship"
-        add_item "shell.fzf"                   "fzf"                   3    "Ctrl-R fuzzy history, fuzzy file picker"         1   "cmd:fzf"
-        add_item "shell.eza"                   "eza"                   3    "ls with icons and colours"                       1   "cmd:eza"
-        add_item "shell.bat"                   "bat"                   5    "cat with syntax highlighting"                    1   "cmd:bat|batcat"
-        add_item "shell.ripgrep"               "ripgrep"               3    "fast text search with rg"                        1   "cmd:rg"
-        add_item "shell.fd"                    "fd"                    2    "fast, friendly file finder"                      1   "cmd:fd|fdfind"
-        add_item "shell.tree"                  "tree"                  1    "show a folder as a tree"                         1   "cmd:tree"
-        add_item "shell.jq"                    "jq"                    2    "read and format JSON"                            1   "cmd:jq"
-        add_item "shell.htop"                  "htop"                  1    "interactive process viewer"                      1   "cmd:htop"
-        add_item "shell.tldr"                  "tldr"                  5    "example-first man pages"                         1   "cmd:tldr"
-        add_item "shell.tmux"                  "tmux"                  1    "sessions that survive a disconnect"              1   "cmd:tmux"
-        add_item "shell.zoxide"                "zoxide"                1    "z jumps to folders you use often"                1   "cmd:zoxide"
-        add_item "shell.wget"                  "wget"                  5    "download a file from a URL"                      1   "cmd:wget"
-        add_item "shell.yq"                    "yq"                    12   "read and format YAML"                            2   "cmd:yq"
-        add_item "shell.direnv"                "direnv"                3    "per-folder environment loading"                  2   "cmd:direnv"
-        add_item "shell.zsh-autosuggestions"   "zsh-autosuggestions"   1    "ghost text from your history"                    1   "pkg:"
-        add_item "shell.zsh-syntax-highlighting" "zsh-syntax-highlighting" 1 "colour commands as you type"                     1   "pkg:"
-        add_item "shell.zsh-completions"       "zsh-completions"       2    "more tab completions"                            2   "pkg:"
-        ;;
-    2)  add_item "git.core"                    "Git"                   40   "newer than the copy Apple ships"                 req "cmd:git"
-        add_item "git.identity"                "Git identity"          0    "set your name and email once"                    req "gitcfg:user.email"
-        add_item "git.sshkey"                  "SSH key"               0    "Ed25519 key so GitHub stops asking for a password" req "file:~/.ssh/id_ed25519"
-        add_item "git.gh"                      "GitHub CLI"            30   "login, open PRs, read issues from the terminal"  1   "cmd:gh"
-        add_item "git.delta"                   "delta"                 5    "side-by-side diffs you can actually read"        1   "cmd:delta"
-        add_item "git.lfs"                     "Git LFS"               5    "keep big binaries out of history"                2   "cmd:git-lfs"
-        add_item "git.precommit"               "pre-commit"            10   "run linters before every commit"                 2   "cmd:pre-commit"
-        add_item "git.gnupg"                   "GnuPG"                 10   "sign commits, encrypt secrets"                   3   "cmd:gpg"
-        ;;
-    3)  add_item "lang.uv"                     "uv"                    15   "fast Python installs and venvs"                  req "cmd:uv"
-        add_item "lang.python"                 "Python (latest)"       60   "latest stable CPython, managed by uv"            req "py:latest"
-        add_item "lang.fnm"                    "fnm"                   5    "fast Node version manager"                       req "cmd:fnm"
-        add_item "lang.node"                   "Node.js (latest LTS)"  70   "latest LTS runtime"                              req "node:lts"
-        add_item "lang.java"                   "OpenJDK (latest LTS)"  300  "latest Java LTS, pin for 21/17/etc"              2   "java:lts"
-        add_item "lang.jenv"                   "jenv"                  1    "switch Java versions per project"                2   "cmd:jenv"
-        add_item "lang.go"                     "Go"                    200  "Go toolchain"                                    2   "cmd:go"
-        add_item "lang.bun"                    "Bun"                   40   "fast JS runtime and package manager"             2   "cmd:bun"
-        add_item "lang.pyenv"                  "pyenv"                 600  "compile older Pythons when a repo needs one"     3   "cmd:pyenv"
-        add_item "lang.rust"                   "Rust"                  700  "rustup toolchain"                                3   "cmd:cargo"
-        ;;
-    4)  add_item "js.pnpm"                     "pnpm"                  10   "disk-efficient node packages"                    1   "cmd:pnpm"
-        add_item "js.typescript"               "TypeScript"            10   "tsc compiler"                                    1   "cmd:tsc"
-        add_item "js.tsnode"                   "ts-node"               5    "run TypeScript without a build step"             2   "cmd:ts-node"
-        add_item "ai.claude"                   "Claude Code"           30   "Anthropic terminal coding agent"                 2   "cmd:claude"
-        add_item "ai.codex"                    "Codex CLI"             30   "OpenAI terminal coding agent"                    2   "cmd:codex"
-        add_item "ai.opencode"                 "OpenCode"              40   "open-source agent, works with any model provider" 2  "cmd:opencode"
-        add_item "ai.jcode"                    "jcode"                 30   "Rust agent harness for multi-agent workflows"    2   "cmd:jcode"
-        add_item "ai.copilot"                  "Copilot CLI"           20   "GitHub Copilot in the terminal"                  3   "cmd:copilot"
-        ;;
-    5)  add_item "ops.orbstack"                "OrbStack"              250  "Docker and Linux VMs, lighter than Docker Desktop" req "app:/Applications/OrbStack.app"
-        add_item "ops.docker"                  "Docker Desktop"        1200 "GUI Docker, needs a paid licence at work"        3   "app:/Applications/Docker.app|/usr/bin/docker"
-        add_item "ops.kubectl"                 "kubectl"               60   "talk to Kubernetes clusters"                     2   "cmd:kubectl"
-        add_item "ops.helm"                    "Helm"                  20   "Kubernetes package manager"                      2   "cmd:helm"
-        add_item "ops.lazydocker"              "lazydocker"            15   "terminal UI for containers"                      2   "cmd:lazydocker"
-        add_item "ops.awscli"                  "AWS CLI"               60   "AWS from the terminal"                           2   "cmd:aws"
-        add_item "ops.k9s"                     "k9s"                   40   "terminal UI for Kubernetes"                      3   "cmd:k9s"
-        add_item "ops.terraform"               "Terraform"             90   "infrastructure as code"                          3   "cmd:terraform"
-        add_item "ops.flyctl"                  "flyctl"                40   "deploy to Fly.io"                                3   "cmd:flyctl"
-        add_item "ops.gcloud"                  "Google Cloud SDK"      500  "gcloud and gsutil"                               3   "cmd:gcloud"
-        add_item "ops.azure"                   "Azure CLI"             400  "az from the terminal"                            3   "cmd:az"
-        ;;
-    6)  add_item "data.libpq"                  "PostgreSQL client"     5    "psql"                                            2   "app:/usr/bin/psql|/opt/homebrew/opt/libpq/bin/psql|/usr/local/opt/libpq/bin/psql"
-        add_item "data.rediscli"               "redis-cli"             10   "talk to Redis"                                   2   "cmd:redis-cli"
-        add_item "data.pgcli"                  "pgcli"                 15   "psql with autocomplete"                          2   "cmd:pgcli"
-        add_item "data.mkcert"                 "mkcert"                5    "trusted HTTPS on localhost"                      2   "cmd:mkcert"
-        add_item "data.nss"                    "NSS tools"             3    "lets mkcert trust certs in Chrome"               2   "pkg:"
-        add_item "data.tableplus"              "TablePlus"             150  "database GUI"                                    2   "app:/Applications/TablePlus.app"
-        ;;
-    7)  add_item "app.chrome"                  "Google Chrome"         250  "the browser everything is tested in"             1   "app:/Applications/Google Chrome.app|/usr/bin/google-chrome|/usr/bin/google-chrome-stable"
-        add_item "app.vscode"                  "VS Code"               350  "editor with the extensions you need"             1   "app:/Applications/Visual Studio Code.app|/usr/bin/code|/snap/bin/code"
-        add_item "app.warp"                    "Warp"                  150  "modern terminal with blocks"                     1   "app:/Applications/Warp.app"
-        add_item "app.raycast"                 "Raycast"               100  "launcher, clipboard history, snippets"           1   "app:/Applications/Raycast.app"
-        add_item "app.intellij"                "IntelliJ IDEA CE"      1200 "Java and Kotlin IDE"                             2   "app:/Applications/IntelliJ IDEA CE.app|/snap/bin/intellij-idea-community"
-        add_item "app.iterm2"                  "iTerm2"                50   "classic macOS terminal"                          2   "app:/Applications/iTerm.app"
-        add_item "app.obsidian"                "Obsidian"              200  "markdown notes for architecture docs"            3   "app:/Applications/Obsidian.app"
-        add_item "app.postman"                 "Postman"               250  "API testing GUI"                                 3   "app:/Applications/Postman.app|/snap/bin/postman"
-        add_item "app.stats"                   "Stats"                 15   "CPU and RAM in the menu bar"                     3   "app:/Applications/Stats.app"
-        add_item "app.rectangle"               "Rectangle"             15   "snap windows to halves and corners (macOS)"      3   "app:/Applications/Rectangle.app"
-        add_item "app.alt-tab"                 "AltTab"                10   "Windows-style window switcher (macOS)"           3   "app:/Applications/AltTab.app"
-        add_item "app.dbeaver"                 "DBeaver CE"            400  "universal database GUI (Linux/Windows)"          3   "app:/snap/bin/dbeaver-ce"
-        add_item "app.ulauncher"               "Ulauncher"             20   "keyboard launcher for Linux desktops"            3   "cmd:ulauncher"
-        add_item "macos.mas"                   "mas"                   5    "Mac App Store from the terminal"                 3   "cmd:mas"
-        add_item "macos.swiftlint"             "SwiftLint"             20   "lint Swift code the way Xcode does"              3   "cmd:swiftlint"
-        add_item "macos.xcbeautify"            "xcbeautify"            5    "readable xcodebuild output"                      3   "cmd:xcbeautify"
-        ;;
-    8)  add_item "llm.ollama"                  "Ollama"                500  "run LLMs locally"                                4   "cmd:ollama"
-        add_item "llm.qwen"                    "Qwen2.5 Coder 7B"      4700 "best small coding model"                         4   "model:qwen2.5-coder"
-        add_item "llm.llama"                   "Llama 3.2 3B"          2000 "general purpose small model"                     4   "model:llama3.2"
-        add_item "llm.nomic"                   "nomic-embed-text"      274  "embeddings for RAG"                              4   "model:nomic-embed-text"
-        ;;
-    9)  add_item "ws.dirs"                     "Workspace folders"     0    "a developer folder per kind of work"    req "file:~/developer"
-        add_item "ws.datastack"                "Local data stack"      0    "Postgres, MySQL, MariaDB, Redis, Chroma"         2   "file:~/developer/data-stack/docker-compose.yml"
-        add_item "ws.shellprofile"             "Shell profile"         0    "PATH and aliases, inside a marked block"         req "marker:~/.zshrc|~/.bashrc|~/.bash_profile"
-        add_item "ws.brewfile"                 "Brewfile snapshot"     0    "rebuild this machine from one file"              3   "file:~/developer/Brewfile"
-        ;;
-    10) add_item "fin.mkcertca"                "Trust the local CA"    0    "browsers stop warning on localhost"              2   "never"
-        add_item "fin.defaults"                "macOS tweaks"          0    "faster key repeat, hidden files, screenshot folder" 3 "never"
-        add_item "fin.cleanup"                 "Cleanup"               0    "clear package caches (no removals)"              3   "never"
-        ;;
+    local phase="$1" cap name mb desc tier check rest
+    while IFS=$'\t' read -r _p cap name mb desc tier check rest; do
+        [[ -n "$cap" ]] || continue
+        CAT[${#CAT[@]}]="$cap|$name|$mb|$desc|$tier|$check"
+    done < <(catalog_phase_rows "$phase")
+}
+
+phase_title() { printf '%s' "${PHASE_TITLE[$1]:-}"; }
+phase_outcome() { printf '%s' "${PHASE_OUTCOME[$1]:-}"; }
+
+# Catalog row fields (0-based indices):
+# 0 phase 1 cap 2 name 3 mb 4 desc 5 tier 6 check 7 check_windows
+# 8 mac_type 9 mac_pkg 10 mac_extra 11 linux_type 12 linux_pkg 13 linux_extra
+# 14 win_type 15 win_pkg 16 win_extra 17 v_default 18 v_latest 19 v_lts
+# 20 v_stable 21 v_pin 22 v_source 23 post_install
+catalog_version() {
+    local cap="$1" field="$2" row
+    row=$(catalog_row "$cap")
+    [[ -n "$row" ]] || return 0
+    local -a f
+    IFS=$'\x1f' read -r -a f <<< "${row//$'\t'/$'\x1f'}"
+    case "$field" in
+        default) printf '%s' "${f[17]}" ;;
+        latest)  printf '%s' "${f[18]}" ;;
+        lts)     printf '%s' "${f[19]}" ;;
+        stable)  printf '%s' "${f[20]}" ;;
+        pin)     printf '%s' "${f[21]}" ;;
+        source)  printf '%s' "${f[22]}" ;;
     esac
 }
 
-phase_title() {
-    case "$1" in
-        0)  printf 'Ready to install' ;;
-        1)  printf 'Comfortable terminal' ;;
-        2)  printf 'Git and GitHub' ;;
-        3)  printf 'Languages' ;;
-        4)  printf 'Node.js and AI agents' ;;
-        5)  printf 'Containers, Kubernetes and cloud' ;;
-        6)  printf 'Databases and local HTTPS' ;;
-        7)  printf 'Editors and apps' ;;
-        8)  printf 'Local AI models' ;;
-        9)  printf 'Workspace and shell profile' ;;
-        10) printf 'Finishing touches' ;;
-    esac
+catalog_post_install() {
+    local row; row=$(catalog_row "$1")
+    [[ -n "$row" ]] || return 0
+    local -a f
+    IFS=$'\x1f' read -r -a f <<< "${row//$'\t'/$'\x1f'}"
+    printf '%s' "${f[23]}"
 }
 
-phase_outcome() {
-    case "$1" in
-        0)  printf 'Everything below can actually install.' ;;
-        1)  printf 'Move around and search the shell without fighting it.' ;;
-        2)  printf 'Clone a repo, commit as yourself, push to GitHub with no password.' ;;
-        3)  printf 'Run Python, Node, Java, Go and Bun projects.' ;;
-        4)  printf 'Use AI coding agents and the Node package ecosystem.' ;;
-        5)  printf 'docker compose up, and talk to AWS, GCP, Azure and Kubernetes.' ;;
-        6)  printf 'psql and redis-cli, plus trusted HTTPS on localhost.' ;;
-        7)  printf 'An IDE, a browser and a launcher that stay out of your way.' ;;
-        8)  printf 'Run a language model offline, no API key, no bill.' ;;
-        9)  printf 'A tidy ~/developer workspace and a shell you can read.' ;;
-        10) printf 'Trust your local certs, snapshot the machine, clean up.' ;;
-    esac
+catalog_replace_version() {
+    local pkg="$1" cap="$2" ver
+    [[ "$pkg" == *"{version}"* ]] || { printf '%s' "$pkg"; return 0; }
+    ver=$(pin_get "$cap")
+    [[ -z "$ver" || "$ver" == "lts" ]] && ver=$(catalog_version "$cap" stable)
+    [[ -z "$ver" ]] && ver=$(catalog_version "$cap" default)
+    printf '%s' "${pkg//\{version\}/$ver}"
 }
 
-# ── Resolver: capability → "type|package|extra" for this OS ─────────────────
-# type: brew cask apt snap snap-classic script git-clone npm-g uv-py fnm-node
-#       ollama-model chrome action   |   "na|" = not available on this OS
+resolve_windows() {
+    local cap="$1" row
+    row=$(catalog_row "$cap")
+    [[ -n "$row" ]] || { printf 'na|'; return 0; }
+    local -a f
+    IFS=$'\x1f' read -r -a f <<< "${row//$'\t'/$'\x1f'}"
+    local type="${f[14]:-na}" pkg="${f[15]:-}" extra="${f[16]:-}"
+    [[ -z "$type" ]] && type=na
+    printf '%s|%s|%s' "$type" "$pkg" "$extra"
+}
+
+resolve_macos() {
+    local cap="$1" row
+    row=$(catalog_row "$cap")
+    [[ -n "$row" ]] || { printf 'na|'; return 0; }
+    local -a f
+    IFS=$'\x1f' read -r -a f <<< "${row//$'\t'/$'\x1f'}"
+    local type="${f[8]:-na}" pkg="${f[9]:-}" extra="${f[10]:-}"
+    [[ -z "$type" ]] && type=na
+    case "$cap" in
+        lang.python) [[ "$pkg" == "latest" ]] && pkg=$(catalog_version "$cap" latest) ;;
+        lang.node)   [[ "$pkg" == "lts" ]] && pkg=$(catalog_version "$cap" lts) ;;
+    esac
+    pkg=$(catalog_replace_version "$pkg" "$cap")
+    printf '%s|%s|%s' "$type" "$pkg" "$extra"
+}
+
+resolve_linux() {
+    local cap="$1" row
+    row=$(catalog_row "$cap")
+    [[ -n "$row" ]] || { printf 'na|'; return 0; }
+    local -a f
+    IFS=$'\x1f' read -r -a f <<< "${row//$'\t'/$'\x1f'}"
+    local type="${f[11]:-na}" pkg="${f[12]:-}" extra="${f[13]:-}"
+    [[ -z "$type" ]] && type=na
+    case "$cap" in
+        lang.python) [[ "$pkg" == "latest" ]] && pkg=$(catalog_version "$cap" latest) ;;
+        lang.node)   [[ "$pkg" == "lts" ]] && pkg=$(catalog_version "$cap" lts) ;;
+    esac
+    pkg=$(catalog_replace_version "$pkg" "$cap")
+    printf '%s|%s|%s' "$type" "$pkg" "$extra"
+}
+
 resolve() {
     if [[ "$OS" == "macos" ]]; then
         resolve_macos "$1"
     else
         resolve_linux "$1"
     fi
-}
-
-resolve_macos() {
-    case "$1" in
-        shell.starship)                 printf 'brew|starship|' ;;
-        shell.fzf)                      printf 'brew|fzf|' ;;
-        shell.eza)                      printf 'brew|eza|' ;;
-        shell.bat)                      printf 'brew|bat|' ;;
-        shell.ripgrep)                  printf 'brew|ripgrep|' ;;
-        shell.fd)                       printf 'brew|fd|' ;;
-        shell.tree)                     printf 'brew|tree|' ;;
-        shell.jq)                       printf 'brew|jq|' ;;
-        shell.htop)                     printf 'brew|htop|' ;;
-        shell.tldr)                     printf 'brew|tldr|' ;;
-        shell.tmux)                     printf 'brew|tmux|' ;;
-        shell.zoxide)                   printf 'brew|zoxide|' ;;
-        shell.wget)                     printf 'brew|wget|' ;;
-        shell.yq)                       printf 'brew|yq|' ;;
-        shell.direnv)                   printf 'brew|direnv|' ;;
-        shell.zsh-autosuggestions)      printf 'brew|zsh-autosuggestions|' ;;
-        shell.zsh-syntax-highlighting)  printf 'brew|zsh-syntax-highlighting|' ;;
-        shell.zsh-completions)          printf 'brew|zsh-completions|' ;;
-        git.core)                       printf 'brew|git|' ;;
-        git.identity)                   printf 'action|git.identity|' ;;
-        git.sshkey)                     printf 'action|git.sshkey|' ;;
-        git.gh)                         printf 'brew|gh|' ;;
-        git.delta)                      printf 'brew|git-delta|' ;;
-        git.lfs)                        printf 'brew|git-lfs|' ;;
-        git.precommit)                  printf 'brew|pre-commit|' ;;
-        git.gnupg)                      printf 'brew|gnupg|' ;;
-        lang.uv)                        printf 'brew|uv|' ;;
-        lang.python)                    printf 'uv-py|latest|' ;;
-        lang.fnm)                       printf 'brew|fnm|' ;;
-        lang.node)                      printf 'fnm-node|lts|' ;;
-        lang.java)                      printf 'brew|openjdk@%s|' "$JAVA_DEFAULT_LTS" ;;
-        lang.jenv)                      printf 'brew|jenv|' ;;
-        lang.go)                        printf 'brew|go|' ;;
-        lang.bun)                       printf 'brew|bun|' ;;
-        lang.pyenv)                     printf 'brew|pyenv|' ;;
-        lang.rust)                      printf 'script|https://sh.rustup.rs|-y --no-modify-path' ;;
-        js.pnpm)                        printf 'brew|pnpm|' ;;
-        js.typescript)                  printf 'npm-g|typescript|' ;;
-        js.tsnode)                      printf 'npm-g|ts-node|' ;;
-        ai.claude)                      printf 'npm-g|@anthropic-ai/claude-code|' ;;
-        ai.codex)                       printf 'npm-g|@openai/codex|' ;;
-        ai.opencode)                    printf 'npm-g|opencode-ai|' ;;
-        ai.jcode)                       printf 'brew-tap|1jehuang/jcode|jcode' ;;
-        ai.copilot)                     printf 'npm-g|@github/copilot|' ;;
-        ops.orbstack)                   printf 'cask|orbstack|' ;;
-        ops.docker)                     printf 'cask|docker|' ;;
-        ops.kubectl)                    printf 'brew|kubectl|' ;;
-        ops.helm)                       printf 'brew|helm|' ;;
-        ops.lazydocker)                 printf 'brew|lazydocker|' ;;
-        ops.awscli)                     printf 'brew|awscli|' ;;
-        ops.k9s)                        printf 'brew|k9s|' ;;
-        ops.terraform)                  printf 'brew|terraform|' ;;
-        ops.flyctl)                     printf 'brew|flyctl|' ;;
-        ops.gcloud)                     printf 'cask|google-cloud-sdk|' ;;
-        ops.azure)                      printf 'brew|azure-cli|' ;;
-        data.libpq)                     printf 'brew|libpq|' ;;
-        data.rediscli)                  printf 'brew|redis|' ;;
-        data.pgcli)                     printf 'brew|pgcli|' ;;
-        data.mkcert)                    printf 'brew|mkcert|' ;;
-        data.nss)                       printf 'brew|nss|' ;;
-        data.tableplus)                 printf 'cask|tableplus|' ;;
-        app.chrome)                     printf 'cask|google-chrome|' ;;
-        app.vscode)                     printf 'cask|visual-studio-code|' ;;
-        app.warp)                       printf 'cask|warp|' ;;
-        app.raycast)                    printf 'cask|raycast|' ;;
-        app.intellij)                   printf 'cask|intellij-idea-ce|' ;;
-        app.iterm2)                     printf 'cask|iterm2|' ;;
-        app.obsidian)                   printf 'cask|obsidian|' ;;
-        app.postman)                    printf 'cask|postman|' ;;
-        app.stats)                      printf 'cask|stats|' ;;
-        app.rectangle)                  printf 'cask|rectangle|' ;;
-        app.alt-tab)                    printf 'cask|alt-tab|' ;;
-        app.dbeaver)                    printf 'na|' ;;
-        app.ulauncher)                  printf 'na|' ;;
-        macos.mas)                      printf 'brew|mas|' ;;
-        macos.swiftlint)                printf 'brew|swiftlint|' ;;
-        macos.xcbeautify)               printf 'brew|xcbeautify|' ;;
-        llm.ollama)                     printf 'brew|ollama|' ;;
-        llm.qwen)                       printf 'ollama-model|qwen2.5-coder:7b|' ;;
-        llm.llama)                      printf 'ollama-model|llama3.2|' ;;
-        llm.nomic)                      printf 'ollama-model|nomic-embed-text|' ;;
-        ws.dirs|ws.datastack|ws.shellprofile|ws.brewfile) \
-                                        printf 'action|%s|' "$1" ;;
-        fin.mkcertca|fin.defaults|fin.cleanup|fin.doctor) \
-                                        printf 'action|%s|' "$1" ;;
-        *)                              printf 'na|' ;;
-    esac
-}
-
-resolve_linux() {
-    case "$1" in
-        shell.starship)                 printf 'script|https://starship.rs/install.sh|-s -- -y' ;;
-        shell.fzf)                      printf 'apt|fzf|' ;;
-        shell.eza)                      printf 'apt|eza|' ;;
-        shell.bat)                      printf 'apt|bat|' ;;
-        shell.ripgrep)                  printf 'apt|ripgrep|' ;;
-        shell.fd)                       printf 'apt|fd-find|' ;;
-        shell.tree)                     printf 'apt|tree|' ;;
-        shell.jq)                       printf 'apt|jq|' ;;
-        shell.htop)                     printf 'apt|htop|' ;;
-        shell.tldr)                     printf 'apt|tldr|' ;;
-        shell.tmux)                     printf 'apt|tmux|' ;;
-        shell.zoxide)                   printf 'apt|zoxide|' ;;
-        shell.wget)                     printf 'apt|wget|' ;;
-        shell.yq)                       printf 'snap|yq|--classic' ;;
-        shell.direnv)                   printf 'apt|direnv|' ;;
-        shell.zsh-autosuggestions)      printf 'apt|zsh-autosuggestions|' ;;
-        shell.zsh-syntax-highlighting)  printf 'apt|zsh-syntax-highlighting|' ;;
-        shell.zsh-completions)          printf 'apt|zsh-completions|' ;;
-        git.core)                       printf 'apt|git|' ;;
-        git.identity)                   printf 'action|git.identity|' ;;
-        git.sshkey)                     printf 'action|git.sshkey|' ;;
-        git.gh)                         printf 'apt|gh|' ;;
-        git.delta)                      printf 'apt|git-delta|' ;;
-        git.lfs)                        printf 'apt|git-lfs|' ;;
-        git.precommit)                  printf 'apt|pre-commit|' ;;
-        git.gnupg)                      printf 'apt|gnupg|' ;;
-        lang.uv)                        printf 'script|https://astral.sh/uv/install.sh|' ;;
-        lang.python)                    printf 'uv-py|latest|' ;;
-        lang.fnm)                       printf 'script|https://fnm.vercel.app/install|--skip-shell' ;;
-        lang.node)                      printf 'fnm-node|lts|' ;;
-        lang.java)                      printf 'apt|openjdk-%s-jdk|' "$JAVA_DEFAULT_LTS" ;;
-        lang.jenv)                      printf 'git-clone|https://github.com/jenv/jenv.git|'"$HOME/.jenv" ;;
-        lang.go)                        printf 'snap|go|--classic' ;;
-        lang.bun)                       printf 'script|https://bun.sh/install|' ;;
-        lang.pyenv)                     printf 'apt|pyenv|' ;;
-        lang.rust)                      printf 'script|https://sh.rustup.rs|-y --no-modify-path' ;;
-        js.pnpm)                        printf 'npm-g|pnpm|' ;;
-        js.typescript)                  printf 'npm-g|typescript|' ;;
-        js.tsnode)                      printf 'npm-g|ts-node|' ;;
-        ai.claude)                      printf 'npm-g|@anthropic-ai/claude-code|' ;;
-        ai.codex)                       printf 'npm-g|@openai/codex|' ;;
-        ai.opencode)                    printf 'npm-g|opencode-ai|' ;;
-        ai.jcode)                       printf 'manual|Install jcode from https://github.com/1jehuang/jcode|' ;;
-        ai.copilot)                     printf 'npm-g|@github/copilot|' ;;
-        ops.orbstack)                   printf 'na|' ;;
-        ops.docker)                     printf 'apt|docker.io|' ;;
-        ops.kubectl)                    printf 'apt|kubectl|' ;;
-        ops.helm)                       printf 'snap|helm|--classic' ;;
-        ops.lazydocker)                 printf 'script-tag|jesseduffield/lazydocker|scripts/install_update_linux.sh' ;;
-        ops.awscli)                     printf 'snap|aws-cli|--classic' ;;
-        ops.k9s)                        printf 'snap|k9s|' ;;
-        ops.terraform)                  printf 'apt|terraform|' ;;
-        ops.flyctl)                     printf 'script|https://fly.io/install.sh|' ;;
-        ops.gcloud)                     printf 'snap|google-cloud-sdk|--classic' ;;
-        ops.azure)                      printf 'snap|azure-cli|--classic' ;;
-        data.libpq)                     printf 'apt|postgresql-client|' ;;
-        data.rediscli)                  printf 'apt|redis-tools|' ;;
-        data.pgcli)                     printf 'apt|pgcli|' ;;
-        data.mkcert)                    printf 'apt|mkcert|' ;;
-        data.nss)                       printf 'apt|libnss3-tools|' ;;
-        data.tableplus)                 printf 'na|' ;;
-        app.chrome)                     printf 'chrome|https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb|' ;;
-        app.vscode)                     printf 'snap|code|--classic' ;;
-        app.warp)                       printf 'na|' ;;
-        app.raycast)                    printf 'na|' ;;
-        app.intellij)                   printf 'snap|intellij-idea-community|--classic' ;;
-        app.iterm2)                     printf 'na|' ;;
-        app.obsidian)                   printf 'na|' ;;
-        app.postman)                    printf 'snap|postman|' ;;
-        app.stats)                      printf 'na|' ;;
-        app.rectangle)                  printf 'na|' ;;
-        app.alt-tab)                    printf 'na|' ;;
-        app.dbeaver)                    printf 'snap|dbeaver-ce|' ;;
-        app.ulauncher)                  printf 'snap|ulauncher|' ;;
-        macos.mas)                      printf 'na|' ;;
-        macos.swiftlint)                printf 'na|' ;;
-        macos.xcbeautify)               printf 'na|' ;;
-        llm.ollama)                     printf 'script|https://ollama.com/install.sh|' ;;
-        llm.qwen)                       printf 'ollama-model|qwen2.5-coder:7b|' ;;
-        llm.llama)                      printf 'ollama-model|llama3.2|' ;;
-        llm.nomic)                      printf 'ollama-model|nomic-embed-text|' ;;
-        ws.dirs|ws.datastack|ws.shellprofile) \
-                                        printf 'action|%s|' "$1" ;;
-        ws.brewfile)                    printf 'na|' ;;
-        fin.mkcertca|fin.cleanup|fin.doctor) \
-                                        printf 'action|%s|' "$1" ;;
-        fin.defaults)                   printf 'na|' ;;
-        *)                              printf 'na|' ;;
-    esac
 }
 
 # Runtime resolution: apply a version pin after the OS resolver has chosen the
@@ -542,7 +382,7 @@ effective_resolve() {
 java_runtime_major() {
     local ver
     ver=$(pin_get lang.java)
-    [[ -z "$ver" || "$ver" == "lts" ]] && ver="$JAVA_DEFAULT_LTS"
+    [[ -z "$ver" || "$ver" == "lts" ]] && ver=$(catalog_version lang.java stable)
     printf '%s' "$ver"
 }
 
@@ -684,21 +524,7 @@ validate_pin() {
 # cannot know what "latest" means, and guessing an old version is worse than
 # failing with a clear message.
 latest_python_version() {
-    has_cmd uv || return 0
-    uv python list 2>/dev/null \
-        | sed -nE 's/^[[:space:]]*cpython-([0-9]+\.[0-9]+)\.[0-9]+-.*/\1/p' \
-        | sort -t. -k1,1n -k2,2n \
-        | tail -n 1
-}
-
-latest_python_patch() {
-    local minor="${1:-}"
-    has_cmd uv || return 0
-    uv python list 2>/dev/null \
-        | sed -nE 's/^[[:space:]]*cpython-([0-9]+\.[0-9]+\.[0-9]+)-.*/\1/p' \
-        | awk -v m="$minor" 'm == "" || index($0, m ".") == 1' \
-        | sort -t. -k1,1n -k2,2n -k3,3n \
-        | tail -n 1
+    catalog_version lang.python latest
 }
 
 installed_python_patch() {
@@ -712,10 +538,7 @@ installed_python_patch() {
 }
 
 latest_node_lts() {
-    has_cmd fnm || return 0
-    fnm list-remote --lts --latest 2>/dev/null \
-        | tail -n 1 \
-        | tr -d 'v[:space:]'
+    catalog_version lang.node lts
 }
 
 fnm_default_version() {
@@ -816,25 +639,17 @@ check_item() {
             ;;
         node)
             local want="$arg" pat
-            if [[ "$want" == "lts" ]]; then
-                want=$(pin_get "$cap")
-                [[ -z "$want" ]] && want="lts"
-            fi
-            if [[ "$want" == "lts" ]]; then
-                has_cmd fnm && fnm list 2>/dev/null | grep -q 'lts-latest'
-            else
-                pat="${want//./\\.}"
-                has_cmd fnm && fnm list 2>/dev/null | grep -qE "v${pat}([.][0-9]|[[:space:]]|$)"
-            fi
+            [[ "$want" == "lts" ]] && want=$(pin_get "$cap")
+            [[ -z "$want" || "$want" == "lts" ]] && want=$(catalog_version "$cap" lts)
+            [[ -n "$want" ]] || return 1
+            pat="${want//./\\.}"
+            has_cmd fnm && fnm list 2>/dev/null | grep -qE "v${pat}([.][0-9]|[[:space:]]|$)"
             ;;
         py)
             local want="$arg" pat
-            if [[ "$want" == "latest" ]]; then
-                want=$(pin_get "$cap")
-                [[ -z "$want" ]] && want=$(latest_python_version)
-            fi
+            [[ "$want" == "latest" ]] && want=$(pin_get "$cap")
+            [[ -z "$want" || "$want" == "latest" ]] && want=$(catalog_version "$cap" latest)
             [[ -n "$want" ]] || return 1
-            if [[ "$want" == "latest" ]]; then return 1; fi
             pat="${want//./\\.}"
             if uv_python_installed "$want"; then
                 uv_python_default_ok "$want"
@@ -853,10 +668,8 @@ check_item() {
             ;;
         java)
             local want="$arg"
-            if [[ "$want" == "lts" ]]; then
-                want=$(pin_get "$cap")
-                [[ -z "$want" || "$want" == "lts" ]] && want="$JAVA_DEFAULT_LTS"
-            fi
+            [[ "$want" == "lts" ]] && want=$(pin_get "$cap")
+            [[ -z "$want" || "$want" == "lts" ]] && want=$(catalog_version "$cap" stable)
             [[ "$(java_major || true)" == "$want" ]]
             ;;
         never)  return 1 ;;
@@ -1953,31 +1766,22 @@ update_state_of() {
             latest=$(latest_github_tag "$pkg")
             if [[ -n "$latest" ]] && [[ "$latest" != "$stored" ]]; then printf '1'; else printf '2'; fi ;;
         uv-py)
-            if [[ "$pkg" == "latest" ]]; then
-                local want_minor want_patch have_patch
-                want_minor=$(latest_python_version)
-                want_patch=$(latest_python_patch "$want_minor")
-                have_patch=$(installed_python_patch "$want_minor")
-                if [[ -n "$want_patch" && -n "$have_patch" && "$want_patch" == "$have_patch" ]]; then
-                    printf '0'
-                elif [[ -n "$want_minor" ]] && uv_python_installed "$want_minor"; then
-                    printf '1'
-                else
-                    printf '1'
-                fi
+            local pin want have
+            pin=$(pin_get "$cap")
+            if [[ -z "$pin" ]]; then
+                want=$(catalog_version lang.python latest)
+                have=$(installed_python_patch "${want%.*}")
+                if [[ -n "$want" && "$want" == "$have" ]]; then printf '0'; else printf '1'; fi
             else
                 printf '2'
             fi ;;
         fnm-node)
-            if [[ "$pkg" == "lts" ]]; then
-                local want_lts have_lts
-                want_lts=$(latest_node_lts)
-                have_lts=$(fnm_default_version)
-                if [[ -n "$want_lts" && -n "$have_lts" && "$want_lts" != "$have_lts" ]]; then
-                    printf '1'
-                else
-                    printf '0'
-                fi
+            local pin want have
+            pin=$(pin_get "$cap")
+            if [[ -z "$pin" ]]; then
+                want=$(catalog_version lang.node lts)
+                have=$(fnm_default_version)
+                if [[ -n "$want" && -n "$have" && "$want" != "$have" ]]; then printf '1'; else printf '0'; fi
             else
                 printf '2'
             fi ;;
@@ -2088,7 +1892,9 @@ upd_uv_py() {
     info "Updating Python $ver..."
     if [[ "$want_latest" == "1" ]]; then
         # Upgrade the installed patch first, then make sure python3 points at it.
-        uv python upgrade "$ver" >/dev/null 2>&1 || true
+        local minor="$ver"
+        case "$ver" in *.*.*) minor="${ver%.*}" ;; esac
+        uv python upgrade "$minor" >/dev/null 2>&1 || true
     fi
     if uv python install --default "$ver" >/dev/null 2>&1; then
         if [[ -n "$cap" ]]; then set_state "TAG_${cap}" "$ver"; fi
@@ -2442,6 +2248,83 @@ verify_state_integrity() {
     done
 }
 
+# ── Catalog self-update ─────────────────────────────────────────────────────
+# The JSON holds the versions the scripts install. This refreshes those values
+# from a small set of upstream feeds; it never touches installed tools.
+cmd_self_update() {
+    require_jq || return 1
+    local tmp py node_latest node_lts java_latest java_lts pg_latest pg_stable
+    info "Checking upstream versions..."
+    py=$(curl -fsSL https://endoflife.date/api/python.json 2>/dev/null \
+        | jq -r '[.[] | select(.cycle|startswith("3."))][0].latest' 2>/dev/null) || py=""
+    node_latest=$(curl -fsSL https://endoflife.date/api/nodejs.json 2>/dev/null \
+        | jq -r '.[0].latest' 2>/dev/null) || node_latest=""
+    node_lts=$(curl -fsSL https://endoflife.date/api/nodejs.json 2>/dev/null \
+        | jq -r '[.[] | select(.lts != false)] | sort_by(.lts) | last | .latest' 2>/dev/null) || node_lts=""
+    java_latest=$(curl -fsSL https://endoflife.date/api/eclipse-temurin.json 2>/dev/null \
+        | jq -r '.[0].cycle' 2>/dev/null) || java_latest=""
+    java_lts=$(curl -fsSL https://endoflife.date/api/eclipse-temurin.json 2>/dev/null \
+        | jq -r '[.[] | select(.lts == true)][0].cycle' 2>/dev/null) || java_lts=""
+    pg_latest=$(curl -fsSL https://endoflife.date/api/postgresql.json 2>/dev/null \
+        | jq -r '.[0].latest' 2>/dev/null) || pg_latest=""
+    pg_stable=$(curl -fsSL https://endoflife.date/api/postgresql.json 2>/dev/null \
+        | jq -r '.[0].cycle' 2>/dev/null) || pg_stable=""
+
+    if [[ -z "$py" || -z "$node_latest" || -z "$node_lts" || -z "$java_latest" || -z "$java_lts" || -z "$pg_latest" || -z "$pg_stable" ]]; then
+        error "Could not fetch upstream version information."
+        step "Check your network and try again; catalog.json was not changed."
+        return 1
+    fi
+
+    tmp="$CATALOG_FILE.tmp.$$"
+    if ! jq --arg py "$py" \
+            --arg nl "$node_latest" --arg nlts "$node_lts" \
+            --arg jl "$java_latest" --arg jlts "$java_lts" \
+            --arg pgl "$pg_latest" --arg pgs "$pg_stable" '
+        .phases[].items[] |= (
+            if .version.source == "python" then
+                .version.latest = $py | .version.stable = $py
+            elif .version.source == "nodejs" then
+                .version.latest = $nl | .version.lts = $nlts | .version.stable = $nlts
+            elif .version.source == "eclipse-temurin" then
+                .version.latest = $jl | .version.lts = $jlts | .version.stable = $jlts
+            elif .version.source == "postgresql" then
+                .version.latest = $pgl | .version.stable = $pgs
+            else . end
+        )
+    ' "$CATALOG_FILE" > "$tmp"; then
+        rm -f "$tmp"
+        error "Could not rewrite catalog.json."
+        return 1
+    fi
+
+    printf '\n'
+    printf '  %-24s %s\n' "Python latest:" "$py"
+    printf '  %-24s %s\n' "Node latest:" "$node_latest"
+    printf '  %-24s %s\n' "Node LTS:" "$node_lts"
+    printf '  %-24s %s\n' "Java latest:" "$java_latest"
+    printf '  %-24s %s\n' "Java LTS:" "$java_lts"
+    printf '  %-24s %s\n' "PostgreSQL latest:" "$pg_latest"
+    printf '  %-24s %s\n' "PostgreSQL major:" "$pg_stable"
+    printf '\n'
+
+    if [[ "$DRY_RUN" == "1" ]]; then
+        diff -u "$CATALOG_FILE" "$tmp" || true
+        rm -f "$tmp"
+        info "Dry run: catalog.json was not changed."
+        return 0
+    fi
+    if ! confirm "Update catalog.json to these versions?"; then
+        rm -f "$tmp"
+        info "Cancelled."
+        return 0
+    fi
+    mv "$tmp" "$CATALOG_FILE"
+    load_catalog_data
+    success "catalog.json updated"
+    step "Commit catalog.json so other machines use the same versions."
+}
+
 # ── Profile export / import ─────────────────────────────────────────────────
 cmd_export() {
     local out="${1:-$PROFILE_FILE}" p i item cap name mb desc tier check pin
@@ -2752,6 +2635,7 @@ USAGE
   $PROG --audit              what is installed, what is missing
   $PROG --selfcheck          validate the catalog (no changes)
   $PROG --update             update installed tools, pick which ones
+  $PROG --self-update        refresh latest/stable versions in catalog.json
   $PROG --project [dir]      what does this repo need
   $PROG --export [file]      save your choices for another machine
   $PROG --import <file>      apply saved choices
@@ -2834,6 +2718,7 @@ menu_advanced() {
     printf '   4  Verify           re-check and fix stale progress\n'
     printf '   5  Export profile\n'
     printf '   6  Reset progress\n'
+    printf '   7  Update catalog versions\n'
     printf '\n'
     local c="" p=""
     read -r -p "  Choose: " c || c=""
@@ -2844,6 +2729,7 @@ menu_advanced() {
         4) verify_state_integrity; show_status ;;
         5) cmd_export "$PROFILE_FILE" ;;
         6) do_reset ;;
+        7) cmd_self_update ;;
         *) info "Nothing chosen." ;;
     esac
 }
@@ -3012,6 +2898,7 @@ main() {
             --audit)      mode="audit";   shift ;;
             --selfcheck)  mode="selfcheck"; shift ;;
             --update)     mode="update";  shift ;;
+            --self-update) mode="self_update"; shift ;;
             --status)     mode="status";  shift ;;
             --verify)     mode="verify";  shift ;;
             --reset)      mode="reset";   shift ;;
@@ -3065,6 +2952,21 @@ main() {
     load_pins
     bootstrap_path
 
+    # catalog.json is the source of truth. jq is the only runtime dependency;
+    # a normal run installs it before the first catalog read. Read-only modes
+    # fail with an instruction instead of modifying the machine.
+    case "$mode" in
+        help|version|reset) ;;
+        *)
+            if [[ "$READ_ONLY" == "1" ]]; then
+                require_jq || exit 3
+            else
+                ensure_jq || exit 3
+            fi
+            load_catalog_data || exit 3
+            ;;
+    esac
+
     # --pin is validated before any phase runs. In a dry run it only affects
     # this process; a real run also records it in the state file.
     if [[ -n "$pin_args" ]]; then
@@ -3106,6 +3008,7 @@ main() {
         audit)    cmd_audit; exit 0 ;;
         selfcheck) cmd_selfcheck; exit $? ;;
         update)   run_update; if (( ${#FAILED_SUMMARY[@]} > 0 )); then exit 1; fi; exit 0 ;;
+        self_update) cmd_self_update; exit $? ;;
         status)   NO_WRITE=1; verify_state_integrity; show_status; exit 0 ;;
         verify)   verify_state_integrity; show_status; exit 0 ;;
         reset)    do_reset; exit 0 ;;

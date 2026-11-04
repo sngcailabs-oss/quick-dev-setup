@@ -65,8 +65,9 @@ devsetup/
 ├── devsetup.sh             compatibility dispatcher
 ├── devsetup-macos.sh       macOS entrypoint
 ├── devsetup-linux.sh       Linux / WSL entrypoint
+├── catalog.json            single source: phases, items, checks, per-OS installers
 ├── lib/
-│   ├── common.sh           catalog, phases, UI, state, presets
+│   ├── common.sh           JSON reader, phases, UI, state, presets
 │   ├── platform-macos.sh   CLT, Rosetta, Homebrew, keg-only tools
 │   └── platform-linux.sh   apt, snap, repositories, sudo
 ├── devsetup.ps1            Windows 10/11       (PowerShell 5.1+)
@@ -76,7 +77,7 @@ devsetup/
 └── tools/
     ├── selftest.sh         runs on macOS and Linux
     ├── selftest.ps1        runs on Windows
-    ├── check-parity.sh     compares the two catalogs
+    ├── check-parity.sh     validates catalog.json
     └── gen-catalog.sh      regenerates docs/catalog.md
 ```
 
@@ -85,8 +86,10 @@ scripts share the same phase numbers, capability keys, state format and profile
 file, so a profile written on a Mac can be applied on Linux or Windows.
 
 The platform layer is split because the shells, package managers and profile
-files genuinely differ. The catalog and UI are **not** forked: a new tool is
-still added in one place, which is what `tools/check-parity.sh` enforces.
+files genuinely differ. The catalog and UI are **not** forked: `catalog.json`
+is the only copy of the item data, and both scripts read it. Bash needs `jq`
+for that; a normal setup installs it in Phase 0, and read-only commands tell
+you to install it if it is missing.
 
 ---
 
@@ -564,6 +567,8 @@ so they are not reachable from the network, all with health checks and named vol
 | Rehearse | `--dry-run` | `-DryRun` |
 | Inventory | `--audit` | `-Audit` |
 | Update installed tools | `--update` | `-Update` |
+| Refresh catalog versions | `--self-update` | `-SelfUpdate` |
+| Pin a runtime | `--pin lang.python=3.12` | `-Pin lang.python=3.12` (comma-separate several) |
 | Progress | `--status` | `-Status` |
 | Re-check done phases | `--verify` | `-Verify` |
 | One phase | `--phase 3` | `-Phase 3` |
@@ -890,7 +895,7 @@ What changed in moving to `devsetup.sh`:
 | Old | New | Why |
 |---|---|---|
 | Raw-mode arrow-key TUI | Numeric checklist | Identical on macOS, Linux, SSH and PowerShell; testable by piping stdin |
-| Per-OS item arrays | One catalog + resolver | Behaviour cannot drift between platforms |
+| Per-OS item arrays | `catalog.json` + resolvers | Behaviour cannot drift between platforms |
 | `sed -i` on the state file | grep + rewrite | BSD `sed` needs `-i ''`; GNU rejects it |
 | `~/developer/...` per script | Capability keys | A profile written on one OS applies on the others |
 | `-y` = install everything | `-y` = use the chosen preset | Safer default for a first run |
@@ -912,7 +917,7 @@ Everything from the old script that was worth keeping — the data stack, delta 
 | [SECURITY.md](SECURITY.md) | threat model and how to report an issue |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | community expectations |
 | `tools/selftest.sh`, `tools/selftest.ps1` | the test harnesses |
-| `tools/check-parity.sh` | catalog drift check |
+| `tools/check-parity.sh` | catalog.json schema check |
 | [docs/catalog.md](docs/catalog.md) | every capability and the package each OS uses |
 | `tools/gen-catalog.sh` | regenerates the catalog reference |
 
