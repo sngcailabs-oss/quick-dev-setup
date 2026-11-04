@@ -35,6 +35,11 @@ param(
     [switch]$Help,
     [string]$Items,
     [string[]]$Pin,
+    [string[]]$Extra,
+    [string]$Add,
+    [string]$Source,
+    [string]$Type,
+    [string]$Package,
     [switch]$SelfUpdate
 )
 
@@ -59,6 +64,8 @@ $Script:ItemFilter = @()
 $Script:ItemFilterGiven = $false
 $Script:Pins = @{}
 $Script:PinCli = @{}
+$Script:Extras = @{}
+$Script:ExtraCli = @{}
 
 # -- Output helpers ----------------------------------------------------------
 # Everything written here is also appended to the run log, except in read-only
@@ -357,6 +364,166 @@ function ConvertTo-CanonicalCapability {
 }
 
 # -- Version pins ------------------------------------------------------------
+function Get-Extra {
+    param($Cap)
+    if ($Script:Extras.ContainsKey($Cap)) { return $Script:Extras[$Cap] }
+    $key = "EXTRA_$Cap"
+    if ($Script:State.ContainsKey($key)) { return $Script:State[$key] }
+    return ''
+}
+
+function Set-Extra {
+    param($Cap, $List)
+    $out = @()
+    foreach ($v in ($List -split '[,\s]+' | Where-Object { $_ })) {
+        if ($out -notcontains $v) { $out += $v }
+    }
+    $value = ($out -join ',')
+    $Script:Extras[$Cap] = $value
+    if (-not $Script:DryRun -and -not $Script:ReadOnly -and -not $Script:NoWrite) {
+        $Script:State["EXTRA_$Cap"] = $value
+        Save-State
+    }
+}
+
+function Set-ExtraCli {
+    param($Cap, $Ver)
+    $cur = Get-Extra $Cap
+    Set-Extra $Cap (($cur, $Ver) -join ',')
+    $Script:ExtraCli[$Cap] = $true
+}
+
+function Test-ExtraFromCli {
+    param($Cap)
+    return $Script:ExtraCli.ContainsKey($Cap)
+}
+
+function Load-Extras {
+    $Script:Extras = @{}
+    foreach ($k in $Script:State.Keys) {
+        if ($k -like 'EXTRA_*') { $Script:Extras[$k.Substring(6)] = $Script:State[$k] }
+    }
+}
+
+function Get-ExtraList {
+    param($Cap)
+    $v = Get-Extra $Cap
+    return @($v -split '[,\s]+' | Where-Object { $_ })
+}
+
+function Test-RuntimeExtras {
+    param($Cap)
+    foreach ($v in (Get-ExtraList $Cap)) {
+        switch ($Cap) {
+            'lang.python' {
+                if (-not (Test-UvPythonInstalled $v)) { return $false }
+            }
+            'lang.node' {
+                if (-not (Get-Command fnm -ErrorAction SilentlyContinue)) { return $false }
+                if (-not ((& fnm list 2>$null) | Select-String -Pattern "v$([regex]::Escape($v))([.][0-9]|\s|$)" -Quiet)) { return $false }
+            }
+            'lang.java' {
+                if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return $false }
+                & winget list --id "EclipseAdoptium.Temurin.$v.JDK" --exact 2>$null | Out-Null
+                if ($LASTEXITCODE -ne 0) { return $false }
+            }
+        }
+    }
+    return $true
+}
+
+function Get-RuntimeVersions {
+    param($Cap)
+    switch ($Cap) {
+        'lang.python' {
+            if (Get-Command uv -ErrorAction SilentlyContinue) {
+                return ((& uv python list --only-installed --managed-python 2>$null |
+                    Select-String 'cpython-([0-9]+\.[0-9]+\.[0-9]+)-' |
+                    ForEach-Object { $_.Matches[0].Groups[1].Value } |
+                    Sort-Object { [version]$_ } | Select-Object -Unique) -join ', ')
+            }
+        }
+        'lang.node' {
+            if (Get-Command fnm -ErrorAction SilentlyContinue) {
+                return ((& fnm list 2>$null |
+                    Select-String 'v([0-9]+\.[0-9]+\.[0-9]+)' |
+                    ForEach-Object { $_.Matches[0].Groups[1].Value } |
+                    Sort-Object { [version]$_ } | Select-Object -Unique) -join ', ')
+            }
+        }
+        'lang.java' {
+            $v = Get-JavaMajor
+            $x = Get-ExtraList $Cap
+            return ((@($v) + $x | Where-Object { $_ }) -join ', ')
+        }
+    }
+    return ''
+}
+
+function Get-RuntimeVersionInfo {
+    param($Cap)
+    $base = switch ($Cap) {
+        'lang.python' { "latest $(Get-CatalogVersion 'lang.python' 'latest')" }
+        'lang.node'   { "lts $(Get-CatalogVersion 'lang.node' 'lts'), latest $(Get-CatalogVersion 'lang.node' 'latest')" }
+        'lang.java'   { "lts $(Get-CatalogVersion 'lang.java' 'stable'), latest $(Get-CatalogVersion 'lang.java' 'latest')" }
+    }
+    $x = (Get-ExtraList $Cap) -join ', '
+    if ($x) { $base = "$base, extras $x" }
+    return $base
+}
+
+function Install-Extras {
+    param($Cap)
+    $item = $Script:CatalogIndex[$Cap]
+    if (-not $item) { return $true }
+    $extras = @()
+    if ($item.install.windows.extras) { $extras += @($item.install.windows.extras) }
+    if ($Cap -in @('lang.python', 'lang.node', 'lang.java')) { $extras += @(Get-ExtraList $Cap) }
+    if ($extras.Count -eq 0) { return $true }
+    foreach ($e in $extras) {
+        if ($Script:DryRun) {
+            switch ($Cap) {
+                'lang.python' { Info "[dry-run] uv python install $e" }
+                'lang.node'   { Info "[dry-run] fnm install $e" }
+                'lang.java'   { Info "[dry-run] winget install --id EclipseAdoptium.Temurin.$e.JDK --exact" }
+                default       { Info "[dry-run] winget install --id $e --exact" }
+            }
+            continue
+        }
+        switch ($Cap) {
+            'lang.python' {
+                & uv python install $e | Out-Null
+                if ($LASTEXITCODE -ne 0) { Fail "could not install Python $e"; return $false }
+            }
+            'lang.node' {
+                & fnm install $e | Out-Null
+                if ($LASTEXITCODE -ne 0) { Fail "could not install Node.js $e"; return $false }
+            }
+            'lang.java' {
+                & winget install --id "EclipseAdoptium.Temurin.$e.JDK" --exact --silent `
+                    --accept-package-agreements --accept-source-agreements | Out-Null
+                if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189 -and $LASTEXITCODE -ne -1978335135) {
+                    Fail "could not install Java $e"; return $false
+                }
+            }
+            default {
+                if ($item.install.windows.type -eq 'winget') {
+                    & winget install --id $e --exact --silent `
+                        --accept-package-agreements --accept-source-agreements | Out-Null
+                    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189 -and $LASTEXITCODE -ne -1978335135) {
+                        Fail "could not install extra package $e"; return $false
+                    }
+                }
+                else {
+                    Warn "no extra-version installer for Windows type '$($item.install.windows.type)'"
+                    return $false
+                }
+            }
+        }
+    }
+    return $true
+}
+
 function Test-VersionedCapability {
     param($Cap)
     return ($Cap -in @('lang.python', 'lang.node', 'lang.java'))
@@ -462,7 +629,7 @@ function Test-Check {
             if (-not $want) { return $false }
             $list = & fnm list 2>$null
             $pat = [regex]::Escape($want)
-            return [bool]($list | Select-String -Pattern "v$pat([.][0-9]|\s|$)" -Quiet)
+            return ([bool]($list | Select-String -Pattern "v$pat([.][0-9]|\s|$)" -Quiet)) -and (Test-RuntimeExtras $Cap)
         }
         'py'     {
             if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { return $false }
@@ -472,7 +639,7 @@ function Test-Check {
                 if ($pin) { $want = $pin } else { $want = Get-LatestPythonVersion }
             }
             if (-not $want) { return $false }
-            return (Test-UvPythonDefault $want)
+            return ((Test-UvPythonDefault $want) -and (Test-RuntimeExtras $Cap))
         }
         'model'  {
             if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) { return $false }
@@ -495,7 +662,7 @@ function Test-Check {
                 $want = Get-Pin $Cap
                 if (-not $want -or $want -eq 'lts') { $want = Get-CatalogVersion 'lang.java' 'stable' }
             }
-            return ((Get-JavaMajor) -eq $want)
+            return (((Get-JavaMajor) -eq $want) -and (Test-RuntimeExtras $Cap))
         }
         default  { return $false }
     }
@@ -512,7 +679,7 @@ function Test-TierIncluded {
 function Test-ItemFilter {
     param($List)
     $known = @{}
-    for ($p = 1; $p -le 10; $p++) {
+    for ($p = 1; $p -le 11; $p++) {
         Get-Catalog $p | Out-Null
         foreach ($it in $Script:Cat) { $known[$it.Capability] = $true }
     }
@@ -1028,17 +1195,20 @@ function Get-FnmDefaultVersion {
 }
 
 function Get-UpdateState {
-    param($Type, $Pkg)
+    param($Type, $Pkg, $Cap = '')
+    if ($Cap -in @('lang.python', 'lang.node', 'lang.java') -and -not (Test-RuntimeExtras $Cap)) {
+        return 1
+    }
     switch ($Type) {
         'uv-py' {
-            if ($Pkg -ne 'latest') { return 2 }
+            if (Get-Pin $Cap) { return 2 }
             $want = Get-LatestPythonVersion
             if (-not $want) { return 2 }
             if (Test-UvPythonInstalled $want) { return 0 }
             return 1
         }
         'fnm-node' {
-            if ($Pkg -ne 'lts') { return 2 }
+            if (Get-Pin $Cap) { return 2 }
             $want = Get-LatestNodeLts
             $have = Get-FnmDefaultVersion
             if ($want -and $have -and $want -ne $have) { return 1 }
@@ -1068,20 +1238,25 @@ function Build-UpdateList {
         try { $Script:NpmOutdated = (& npm outdated -g --parseable 2>$null | Out-String) } catch { }
     }
     $list = New-Object System.Collections.ArrayList
-    for ($p = 1; $p -le 10; $p++) {
+    for ($p = 1; $p -le 11; $p++) {
         Get-Catalog $p | Out-Null
         foreach ($it in $Script:Cat) {
             $r = Resolve-Capability $it.Capability
             if ($r[0] -eq 'na') { continue }
             if (-not (Test-UpdateCapable $r[0])) { continue }
             if (-not (Test-Check $it.Check $r[0] $r[1] $it.Capability)) { continue }
-            $state = Get-UpdateState $r[0] $r[1]
+            $state = Get-UpdateState $r[0] $r[1] $it.Capability
+            $info = ''
+            if ($it.Capability -in @('lang.python', 'lang.node', 'lang.java')) {
+                $info = "installed: $(Get-RuntimeVersions $it.Capability)  |  $(Get-RuntimeVersionInfo $it.Capability)"
+            }
             [void]$list.Add([pscustomobject]@{
                 Capability = $it.Capability
                 Name       = $it.Name
                 Type       = $r[0]
                 Pkg        = $r[1]
                 State      = $state
+                Info       = $info
                 Selected   = ($state -eq '1')
             })
         }
@@ -1106,6 +1281,7 @@ function Show-UpdateList {
             default { 'installed' }
         }
         Write-Host ('  {0,2} {1} {2,-28} {3}' -f ($i + 1), $box, $items[$i].Name, $status) -ForegroundColor $colour
+        if ($items[$i].Info) { Write-Host "       $($items[$i].Info)" -ForegroundColor DarkGray }
     }
     Write-Host ''
     Show-Keys 'update'
@@ -1219,6 +1395,7 @@ function Invoke-UpdateMode {
         Write-Host ''
         Write-Host "  ($i/$($chosen.Count)) $($it.Name)" -ForegroundColor White
         if (-not (Update-Capability $it)) { $failed++ }
+        elseif (-not (Install-Extras $it.Capability)) { $failed++ }
     }
 
     Write-Host ''
@@ -1306,6 +1483,247 @@ function Invoke-SelfUpdate {
     return $true
 }
 
+# -- Add a catalog item -------------------------------------------------------
+function Get-AddArea {
+    param($Name)
+    switch ($Name.ToLower()) {
+        { $_ -in @('python','node','go','rust','java','ruby','php','elixir','erlang','kotlin','scala','clojure','haskell','perl','lua','zig','nim') } { return 'lang' }
+        { $_ -in @('kubectl','helm','docker','terraform','aws','gcloud','az','k9s','flyctl','lazydocker') } { return 'ops' }
+        { $_ -in @('psql','pgcli','redis-cli','mongo','mysql') } { return 'data' }
+        { $_ -in @('code','cursor','warp','iterm','postman','dbeaver') } { return 'app' }
+        default { return 'tools' }
+    }
+}
+
+function New-InstallEntry {
+    param($Type, $Package, $Extra)
+    $h = [ordered]@{ type = $Type }
+    if ($Package) { $h.package = $Package }
+    if ($Extra) { $h.extra = $Extra }
+    return [pscustomobject]$h
+}
+
+function Search-WingetAdd {
+    param($Query)
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return @() }
+    $lines = & winget search $Query --accept-source-agreements --source winget 2>$null
+    $results = @()
+    foreach ($line in $lines) {
+        if ("$line" -match '^\s*-+\s*$') { continue }
+        if ("$line" -match '^Name\s+Id\s+Version') { continue }
+        $f = "$line" -split '\s{2,}'
+        if ($f.Count -ge 2 -and $f[0].Trim() -and $f[1].Trim()) {
+            $ver = if ($f.Count -ge 3) { $f[2].Trim() } else { '' }
+            $results += [pscustomobject]@{ Name = $f[0].Trim(); Package = $f[1].Trim(); Version = $ver }
+        }
+    }
+    $exact = $results | Where-Object { $_.Package -ieq $Query -or $_.Name -ieq $Query } | Select-Object -First 1
+    if ($exact) {
+        $results = @($exact) + @($results | Where-Object { $_.Package -ne $exact.Package })
+    }
+    return @($results | Select-Object -First 8)
+}
+
+function Test-AddDuplicate {
+    param($Capability, $Name, $MacType, $MacPkg, $LinType, $LinPkg, $WinType, $WinPkg)
+    Load-CatalogData
+    foreach ($it in $Script:CatalogIndex.Values) {
+        if ($it.capability -eq $Capability) { return "$Capability already exists." }
+        if ($it.name -ieq $Name) { return "$Name already exists as $($it.capability)." }
+        if ($WinPkg -and $WinType -ne 'na' -and $it.install.windows.type -eq $WinType -and $it.install.windows.package -eq $WinPkg) {
+            return "Windows package '$WinPkg' already belongs to $($it.capability)."
+        }
+        if ($MacPkg -and $MacType -ne 'na' -and $it.install.macos.type -eq $MacType -and $it.install.macos.package -eq $MacPkg) {
+            return "macOS package '$MacPkg' already belongs to $($it.capability)."
+        }
+        if ($LinPkg -and $LinType -ne 'na' -and $it.install.linux.type -eq $LinType -and $it.install.linux.package -eq $LinPkg) {
+            return "Linux package '$LinPkg' already belongs to $($it.capability)."
+        }
+    }
+    return ''
+}
+
+function Invoke-Add {
+    param($Query, $Source, $Type, $Package)
+    Load-CatalogData
+
+    $macType = 'na'; $macPkg = ''; $linType = 'na'; $linPkg = ''; $winType = 'na'; $winPkg = ''
+    $name = ''; $desc = ''; $version = ''
+    $multi = $false; $extras = ''
+
+    if ($Type -or $Package) {
+        if (-not $Type -or -not $Package) {
+            Fail 'Manual add needs both -Type and -Package.'
+            return $false
+        }
+        $name = if ($Query) { $Query } else { $Package }
+        $desc = $name
+        if ($Type -eq 'winget') { $winType = 'winget'; $winPkg = $Package }
+        elseif ($Type -eq 'brew' -or $Type -eq 'cask') { $macType = $Type; $macPkg = $Package }
+        elseif ($Type -eq 'apt' -or $Type -eq 'snap') { $linType = $Type; $linPkg = $Package }
+        else { Warn "Unsupported -Type '$Type' for --add."; return $false }
+    }
+    else {
+        if (-not $Query) { Fail '-Add needs a tool or package name.'; return $false }
+        if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Fail 'winget not found. Install App Installer or use -Type/-Package manually.'
+            return $false
+        }
+        Info "Searching winget for '$Query'..."
+        $results = Search-WingetAdd $Query
+        if ($results.Count -eq 0) {
+            Fail "No package found for '$Query'."
+            Step 'Try a different name, or use -Type/-Package to add it manually.'
+            return $false
+        }
+        $pick = $null
+        if ($results.Count -eq 1) {
+            $pick = $results[0]
+            if (-not $Script:AssumeYes) {
+                $ok = Read-Host "  Use winget package '$($pick.Package)' ($($pick.Version))? [Y/n]"
+                if ($ok -and $ok -notmatch '^[Yy]') { Info 'Cancelled.'; return $false }
+            }
+        }
+        elseif ($Script:AssumeYes) {
+            $pick = $results | Where-Object { $_.Package -ieq $Query -or $_.Name -ieq $Query } | Select-Object -First 1
+            if (-not $pick) {
+                Fail "Multiple matches for '$Query'; rerun without -Yes or use -Type/-Package."
+                return $false
+            }
+        }
+        else {
+            Write-Host ''
+            Write-Host "  Found $($results.Count) matches for '$Query':"
+            Write-Host ''
+            for ($i = 0; $i -lt $results.Count; $i++) {
+                Write-Host ('  {0,2}  {1,-24} {2,-12} {3}' -f ($i + 1), $results[$i].Package, $results[$i].Version, $results[$i].Name)
+            }
+            while ($true) {
+                $choice = Read-Host "  Choose 1-$($results.Count), or q to cancel"
+                if ($choice -eq 'q') { Info 'Cancelled.'; return $false }
+                if ($choice -match '^\d+$' -and [int]$choice -ge 1 -and [int]$choice -le $results.Count) {
+                    $pick = $results[[int]$choice - 1]
+                    break
+                }
+                Warn "Enter a number from 1 to $($results.Count)."
+            }
+        }
+
+        $name = $pick.Name
+        $version = $pick.Version
+        $desc = $name
+        $show = & winget show --id $pick.Package --exact --accept-source-agreements 2>$null
+        $line = $show | Where-Object { "$_" -match '^Description:\s*(.+)$' } | Select-Object -First 1
+        if ($line -and "$line" -match '^Description:\s*(.+)$') { $desc = $Matches[1].Trim() }
+        $winType = 'winget'
+        $winPkg = $pick.Package
+    }
+
+    $slug = ($name.ToLower() -replace '[^a-z0-9._-]', '-')
+    $area = Get-AddArea $name
+    $capability = "$area.$slug"
+    $phase = 11
+    $tier = '3'
+    $size = 5
+    $check = "cmd:$name"
+    $checkWindows = if ($winType -eq 'na') { 'na' } else { $check }
+
+    $dup = Test-AddDuplicate $capability $name $macType $macPkg $linType $linPkg $winType $winPkg
+    if ($dup) { Fail $dup; return $false }
+
+    while ($true) {
+        Write-Host ''
+        Write-Host "  Add `"$name`"?`n"
+        Write-Host "    1  capability   $capability"
+        Write-Host "    2  phase        $phase"
+        Write-Host "    3  tier         $tier"
+        Write-Host "    4  size_mb      $size"
+        Write-Host "    5  description  $desc"
+        Write-Host "    6  check        $check"
+        Write-Host "    7  macOS        ${macType}:${macPkg}"
+        Write-Host "    8  Linux        ${linType}:${linPkg}"
+        Write-Host "    9  Windows      ${winType}:${winPkg}"
+        Write-Host "   10  multiple_versions  $multi"
+        if ($multi -and $extras) { Write-Host "   11  extra versions      $extras" }
+        Write-Host ''
+        if ($Script:AssumeYes) { break }
+        $choice = Read-Host '  Enter = save   e = edit   q = cancel'
+        if ($choice -eq '' ) { break }
+        if ($choice -eq 'q') { Info 'Cancelled.'; return $false }
+        $field = Read-Host '  Edit which field (1-11)'
+        switch ($field) {
+            '1' { $v = Read-Host "  capability [$capability]"; if ($v) { $capability = $v } }
+            '2' { $v = Read-Host "  phase [$phase]"; if ($v) { $phase = $v } }
+            '3' { $v = Read-Host "  tier [$tier]"; if ($v) { $tier = $v } }
+            '4' { $v = Read-Host "  size_mb [$size]"; if ($v) { $size = $v } }
+            '5' { $v = Read-Host "  description [$desc]"; if ($v) { $desc = $v } }
+            '6' { $v = Read-Host "  check [$check]"; if ($v) { $check = $v } }
+            '7' { $v = Read-Host "  macOS type:package [${macType}:${macPkg}]"; if ($v -match '^([^:]+):(.*)$') { $macType = $Matches[1]; $macPkg = $Matches[2] } }
+            '8' { $v = Read-Host "  Linux type:package [${linType}:${linPkg}]"; if ($v -match '^([^:]+):(.*)$') { $linType = $Matches[1]; $linPkg = $Matches[2] } }
+            '9' { $v = Read-Host "  Windows type:package [${winType}:${winPkg}]"; if ($v -match '^([^:]+):(.*)$') { $winType = $Matches[1]; $winPkg = $Matches[2] } }
+            '10' {
+                $v = Read-Host '  Support multiple versions? [y/N]'
+                if ($v -match '^[Yy]') {
+                    $multi = $true
+                    $extras = Read-Host '  Extra package ids/versions for Windows, comma-separated'
+                }
+                else { $multi = $false; $extras = '' }
+            }
+            '11' { $v = Read-Host "  extra versions [$extras]"; if ($v) { $extras = $v } }
+            default { Warn 'Choose 1-11.' }
+        }
+    }
+
+    if ($phase -notmatch '^\d+$' -or [int]$phase -lt 1 -or [int]$phase -gt 11) { Fail 'phase must be 1-11'; return $false }
+    if ($tier -notmatch '^(req|[1-4])$') { Fail 'tier must be req or 1-4'; return $false }
+    if ($size -notmatch '^\d+$') { Fail 'size_mb must be a number'; return $false }
+    if ($capability -notmatch '^[a-z0-9._-]+\.[a-z0-9._-]+$') { Fail 'capability must look like area.tool'; return $false }
+    $dup = Test-AddDuplicate $capability $name $macType $macPkg $linType $linPkg $winType $winPkg
+    if ($dup) { Fail $dup; return $false }
+
+    $winEntry = New-InstallEntry $winType $winPkg ''
+    $extraList = @($extras -split '[,\s]+' | Where-Object { $_ })
+    if ($multi -and $extraList.Count -gt 0) {
+        $winEntry | Add-Member -NotePropertyName extras -NotePropertyValue $extraList
+    }
+    $item = [pscustomobject]@{
+        capability  = $capability
+        name        = $name
+        size_mb     = [int]$size
+        description = $desc
+        tier        = "$tier"
+        check       = $check
+        install     = [pscustomobject]@{
+            macos   = New-InstallEntry $macType $macPkg ''
+            linux   = New-InstallEntry $linType $linPkg ''
+            windows = $winEntry
+        }
+    }
+    if ($checkWindows -ne $check) {
+        $item | Add-Member -NotePropertyName check_windows -NotePropertyValue $checkWindows
+    }
+    if ($multi) {
+        $item | Add-Member -NotePropertyName multiple_versions -NotePropertyValue $true
+    }
+
+    if ($Script:DryRun) {
+        Write-Host ($item | ConvertTo-Json -Depth 10)
+        Info 'Dry run: catalog.json was not changed.'
+        return $true
+    }
+
+    $phaseObj = $Script:PhaseIndex[[int]$phase]
+    if (-not $phaseObj) { Fail "No phase $phase in catalog.json"; return $false }
+    $phaseObj.items = @($phaseObj.items) + $item
+    $json = $Script:Catalog | ConvertTo-Json -Depth 20
+    Write-TextFile $Script:CatalogFile (($json -replace "`r", '') -split "`n")
+    $Script:Catalog = $null
+    Load-CatalogData
+    Success "Added $capability to phase $phase."
+    Step 'Run make catalog to refresh docs/catalog.md.'
+    return $true
+}
+
 # -- Phase screen ------------------------------------------------------------
 function Show-Keys {
     param($Mode = 'install')
@@ -1326,7 +1744,7 @@ function Show-Phase {
     param($p)
     Write-Host ''
     Rule
-    Write-Host "  Phase $p of 10 - $(Get-PhaseTitle $p)" -ForegroundColor Cyan
+    Write-Host "  Phase $p of 11 - $(Get-PhaseTitle $p)" -ForegroundColor Cyan
     Rule
     Write-Host "  $(Get-PhaseOutcome $p)" -ForegroundColor DarkGray
     Write-Host ''
@@ -1555,15 +1973,23 @@ function Invoke-Phase {
             if ($Script:Inst[$i] -ne 0 -or $Script:Sel[$i] -ne 1) { continue }
             $it = $Script:Cat[$i]
             if (-not (Test-VersionedCapability $it.Capability)) { continue }
-            if (Test-PinFromCli $it.Capability) { continue }
-            $cur = Get-Pin $it.Capability
-            if (-not $cur) { $cur = Get-PinDefault $it.Capability }
-            Write-Host ''
-            Write-Host "  $($it.Name)" -ForegroundColor White
-            $v = Read-Host "  Version [$cur]"
-            if ([string]::IsNullOrWhiteSpace($v)) { $v = $cur }
-            if (Test-PinValue $it.Capability $v) { Set-Pin $it.Capability $v }
-            else { Warn "Keeping $cur for $($it.Capability)" }
+            if (-not (Test-PinFromCli $it.Capability)) {
+                $cur = Get-Pin $it.Capability
+                if (-not $cur) { $cur = Get-PinDefault $it.Capability }
+                Write-Host ''
+                Write-Host "  $($it.Name)" -ForegroundColor White
+                $v = Read-Host "  Version [$cur]"
+                if ([string]::IsNullOrWhiteSpace($v)) { $v = $cur }
+                if (Test-PinValue $it.Capability $v) { Set-Pin $it.Capability $v }
+                else { Warn "Keeping $cur for $($it.Capability)" }
+            }
+            if (-not (Test-ExtraFromCli $it.Capability)) {
+                $more = Read-Host "  Add another $($it.Name) version? [y/N]"
+                if ($more -match '^[Yy]') {
+                    $xv = Read-Host '  Additional version(s), comma-separated'
+                    if ($xv) { Set-Extra $it.Capability $xv }
+                }
+            }
         }
         $go = Read-Host ("  Install {0} item(s), about {1}? [Y/n]" -f $count, (Get-HumanMB $total))
         if ($go -and $go -notmatch '^[Yy]') {
@@ -1586,21 +2012,27 @@ function Invoke-Phase {
                 $failed = $true
                 $Script:Failures += $it.Capability
             }
-            elseif (-not $Script:DryRun) {
-                $r = Resolve-Capability $it.Capability
-                if ($it.Capability -eq 'git.identity' -and ($Script:NeedsInput -contains 'Git identity')) {
-                    continue
+            else {
+                if (-not (Install-Extras $it.Capability)) {
+                    $failed = $true
+                    $Script:Failures += "$($it.Capability) (extra version)"
                 }
-                if ($r[0] -ne 'na' -and $r[0] -ne 'manual' -and $it.Check -ne 'never' -and $it.Check -ne 'na') {
-                    Update-SessionPath
-                    if (-not (Test-Check $it.Check $r[0] $r[1] $it.Capability)) {
-                        Warn "$($it.Name) reported success, but the check still fails"
-                        $failed = $true
-                        $Script:Failures += "$($it.Capability) (installed but not detected)"
+                if (-not $Script:DryRun) {
+                    $r = Resolve-Capability $it.Capability
+                    if ($it.Capability -eq 'git.identity' -and ($Script:NeedsInput -contains 'Git identity')) {
+                        continue
                     }
-                    else {
-                        $Script:State["INSTALLED_$($it.Capability)"] = '1'
-                        Save-State
+                    if ($r[0] -ne 'na' -and $r[0] -ne 'manual' -and $it.Check -ne 'never' -and $it.Check -ne 'na') {
+                        Update-SessionPath
+                        if (-not (Test-Check $it.Check $r[0] $r[1] $it.Capability)) {
+                            Warn "$($it.Name) reported success, but the check still fails"
+                            $failed = $true
+                            $Script:Failures += "$($it.Capability) (installed but not detected)"
+                        }
+                        else {
+                            $Script:State["INSTALLED_$($it.Capability)"] = '1'
+                            Save-State
+                        }
                     }
                 }
             }
@@ -1728,7 +2160,7 @@ function Show-Status {
     Rule
     Write-Host "  Progress   preset: $($Script:PresetName)   Windows" -ForegroundColor Cyan
     Rule
-    for ($p = 0; $p -le 10; $p++) {
+    for ($p = 0; $p -le 11; $p++) {
         $st = Get-PhaseStatus $p
         $colour = 'DarkGray'
         $label = '--  '
@@ -1746,7 +2178,7 @@ function Invoke-Audit {
     Rule
     Write-Host ("  Audit of this machine   Windows   {0}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm')) -ForegroundColor Cyan
     Rule
-    for ($p = 1; $p -le 10; $p++) {
+    for ($p = 1; $p -le 11; $p++) {
         Get-Catalog $p | Out-Null
         Write-Host ''
         Write-Host "  $p. $(Get-PhaseTitle $p)" -ForegroundColor White
@@ -1757,9 +2189,14 @@ function Invoke-Audit {
                 $na++
                 Write-Host ("       -- {0,-28} not on this OS" -f $it.Name) -ForegroundColor DarkGray
             }
-            elseif (Test-Check $it.Check $r[0] $r[1] $it.Capability) {
+            $isRuntime = $it.Capability -in @('lang.python', 'lang.node', 'lang.java')
+            $vinfo = ''
+            if ($isRuntime) {
+                $vinfo = "  [versions: $(Get-RuntimeVersions $it.Capability); $(Get-RuntimeVersionInfo $it.Capability)]"
+            }
+            if (Test-Check $it.Check $r[0] $r[1] $it.Capability) {
                 $ok++
-                Write-Host ("       ok {0,-28} installed" -f $it.Name) -ForegroundColor Green
+                Write-Host ("       ok {0,-28} installed{1}" -f $it.Name, $vinfo) -ForegroundColor Green
             }
             elseif (Test-Skipped $p $it.Capability) {
                 $skipped++
@@ -1767,7 +2204,8 @@ function Invoke-Audit {
             }
             else {
                 $missing++
-                Write-Host ("       .. {0,-28} missing" -f $it.Name) -ForegroundColor Yellow
+                $missingInfo = if ($isRuntime) { "  ($(Get-RuntimeVersionInfo $it.Capability))" } else { '' }
+                Write-Host ("       .. {0,-28} missing{1}" -f $it.Name, $missingInfo) -ForegroundColor Yellow
             }
         }
     }
@@ -1785,7 +2223,7 @@ function Invoke-Health {
     Rule
     Write-Host '  Health of this machine' -ForegroundColor Cyan
     Rule
-    for ($p = 1; $p -le 10; $p++) {
+    for ($p = 1; $p -le 11; $p++) {
         Get-Catalog $p | Out-Null
         $ok = 0; $total = 0
         foreach ($it in $Script:Cat) {
@@ -1808,7 +2246,7 @@ function Invoke-Health {
 }
 
 function Invoke-Verify {
-    for ($p = 1; $p -le 10; $p++) {
+    for ($p = 1; $p -le 11; $p++) {
         if ((Get-PhaseStatus $p) -ne 'DONE') { continue }
         Get-Catalog $p | Out-Null
         $stale = $false
@@ -1842,9 +2280,9 @@ function Invoke-Export {
         "# preset`t$($Script:PresetName)",
         "# created`t$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')",
         "# ver`t$($Script:Version)",
-        'capability`tselected`tversion'
+        'capability`tselected`tversion`textras'
     )
-    for ($p = 1; $p -le 10; $p++) {
+    for ($p = 1; $p -le 11; $p++) {
         Get-Catalog $p | Out-Null
         foreach ($it in $Script:Cat) {
             $r = Resolve-Capability $it.Capability
@@ -1854,7 +2292,8 @@ function Invoke-Export {
             elseif (Test-Skipped $p $it.Capability) { $v = '0' }
             elseif (Test-TierIncluded $it.Tier) { $v = '1' }
             $pin = Get-Pin $it.Capability
-            $lines += "$($it.Capability)`t$v`t$pin"
+            $extras = Get-Extra $it.Capability
+            $lines += "$($it.Capability)`t$v`t$pin`t$extras"
         }
     }
     Write-TextFile $Path $lines
@@ -1871,12 +2310,14 @@ function Invoke-ImportProfile {
         $line = $line.TrimStart([char]0xFEFF)
         if ($line -match '^capability') { continue }
         if ($line -match '^#') { continue }
-        if ($line -match '^([^\t]+)\t([01])(?:\t(.*))?$') {
+        if ($line -match '^([^\t]+)\t([01])(?:\t([^\t]*))?(?:\t(.*))?$') {
             $orig = $Matches[1]
             $cap = ConvertTo-CanonicalCapability $orig
             $Script:Overrides[$cap] = [int]$Matches[2]
             $ver = ''
             if ($Matches.Count -gt 3 -and $Matches[3]) { $ver = $Matches[3].Trim() }
+            $extras = ''
+            if ($Matches.Count -gt 4 -and $Matches[4]) { $extras = $Matches[4].Trim() }
             if (-not $ver) {
                 switch ($orig) {
                     'lang.python312' { $ver = '3.12' }
@@ -1885,6 +2326,7 @@ function Invoke-ImportProfile {
                 }
             }
             if ($ver -and (Test-PinValue $cap $ver)) { Set-Pin $cap $ver }
+            if ($extras) { Set-Extra $cap $extras }
             $count++
         }
     }
@@ -1951,7 +2393,7 @@ function Invoke-ProjectCheck {
     $missing = 0
     foreach ($cap in ($need | Select-Object -Unique)) {
         $found = $false
-        for ($p = 1; $p -le 10; $p++) {
+        for ($p = 1; $p -le 11; $p++) {
             Get-Catalog $p | Out-Null
             $it = $Script:Cat | Where-Object { $_.Capability -eq $cap } | Select-Object -First 1
             if ($it) {
@@ -2080,7 +2522,7 @@ function Invoke-Setup {
     if ((Get-PhaseStatus 0) -ne 'DONE') { Invoke-Preflight }
     else { Info 'Phase 0 already done.' }
 
-    for ($p = 1; $p -le 10; $p++) {
+    for ($p = 1; $p -le 11; $p++) {
         $st = Get-PhaseStatus $p
         if ($st -eq 'DONE' -or $st -eq 'SKIPPED') { continue }
         Invoke-Phase $p
@@ -2144,13 +2586,14 @@ function Show-Advanced {
     Write-Host '   5  Export profile'
     Write-Host '   6  Reset progress'
     Write-Host '   7  Update catalog versions'
+    Write-Host '   8  Add a catalog item'
     Write-Host ''
     $c = Read-Host '  Choose'
     switch ("$c") {
         '1' { $Script:DryRun = $true; Invoke-Setup (-not $Script:PresetGiven) }
         '2' {
-            $n = Read-Host '  Phase number (1-10)'
-            if ($n -match '^\d+$' -and [int]$n -ge 1 -and [int]$n -le 10) {
+            $n = Read-Host '  Phase number (1-11)'
+            if ($n -match '^\d+$' -and [int]$n -ge 1 -and [int]$n -le 11) {
                 if ((Get-PhaseStatus 0) -ne 'DONE') { Invoke-Preflight }
                 Invoke-Phase ([int]$n)
                 Show-Status
@@ -2161,6 +2604,7 @@ function Show-Advanced {
         '5' { Invoke-Export $Script:ProfileFile | Out-Null }
         '6' { Invoke-Reset }
         '7' { Invoke-SelfUpdate | Out-Null }
+        '8' { $n = Read-Host '  Tool/package name'; if ($n) { Invoke-Add $n '' '' '' | Out-Null } }
         default { Info 'Nothing chosen.' }
     }
 }
@@ -2175,9 +2619,11 @@ USAGE
   devsetup.ps1 -Phase 3              run just one phase (0-10)
   devsetup.ps1 -Items a,b            only these capability keys
   devsetup.ps1 -Pin cap=version      pin runtimes; separate several with commas
+  devsetup.ps1 -Extra cap=version    also install another runtime version
   devsetup.ps1 -Audit                what is installed, what is missing
   devsetup.ps1 -Update               update installed tools, pick which ones
   devsetup.ps1 -SelfUpdate           refresh latest/stable versions in catalog.json
+  devsetup.ps1 -Add <name>           search and add a tool to catalog.json
   devsetup.ps1 -Project <dir>        what does this repo need
   devsetup.ps1 -Export <file>        save your choices for another machine
   devsetup.ps1 -Import <file>        apply saved choices
@@ -2213,6 +2659,7 @@ $Script:ReadOnly = [bool]($Help -or $Audit -or $Status -or $DryRun -or
 
 Initialize-State
 Load-Pins
+Load-Extras
 # The registry may know about tools installed after this shell started.
 Update-SessionPath
 
@@ -2227,6 +2674,20 @@ if ($Pin) {
             $ver = $Matches[2]
             if (-not (Test-PinValue $cap $ver)) { exit 1 }
             Set-CliPin $cap $ver
+        }
+    }
+}
+if ($Extra) {
+    foreach ($entry in $Extra) {
+        foreach ($tok in ($entry -split '[,\s]+' | Where-Object { $_ })) {
+            if ($tok -notmatch '^([^=]+)=(.+)$') {
+                Fail "--Extra needs cap=version (e.g. lang.python=3.12): $tok"
+                exit 1
+            }
+            $cap = ConvertTo-CanonicalCapability $Matches[1]
+            $ver = $Matches[2]
+            if (-not (Test-PinValue $cap $ver)) { exit 1 }
+            Set-ExtraCli $cap $ver
         }
     }
 }
@@ -2255,6 +2716,10 @@ if ($SelfUpdate) {
     Invoke-SelfUpdate | Out-Null
     exit 0
 }
+if ($Add) {
+    if (-not (Invoke-Add $Add $Source $Type $Package)) { exit 1 }
+    exit 0
+}
 if ($Update)  {
     $updateFailed = Invoke-UpdateMode
     if ($updateFailed -gt 0) { exit 1 }
@@ -2272,8 +2737,8 @@ if ($PSBoundParameters.ContainsKey('Export')) {
     exit 0
 }
 if ($PSBoundParameters.ContainsKey('Phase')) {
-    if ($Phase -lt 0 -or $Phase -gt 10) {
-        Fail 'Phase must be a number from 0 to 10.'
+    if ($Phase -lt 0 -or $Phase -gt 11) {
+        Fail 'Phase must be a number from 0 to 11.'
         exit 1
     }
     if ($Phase -eq 0) {
@@ -2312,5 +2777,5 @@ else {
 }
 
 if ($Script:Failures.Count -gt 0) { exit 1 }
-for ($i = 0; $i -le 10; $i++) { if ((Get-PhaseStatus $i) -eq 'FAILED') { exit 1 } }
+for ($i = 0; $i -le 11; $i++) { if ((Get-PhaseStatus $i) -eq 'FAILED') { exit 1 } }
 exit 0

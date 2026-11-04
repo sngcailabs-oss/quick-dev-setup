@@ -7,7 +7,7 @@ untick anything you don't, and rerun it whenever you need the rest. It never
 uninstalls anything and it never edits your dotfiles outside a marked block.
 
 ```
-  Phase 2 of 10 · Git and GitHub
+  Phase 2 of 11 · Git and GitHub
   Clone a repo, commit as yourself, push to GitHub with no password.
 
    1 [ok] Git             REQUIRED    40 MB  newer than the copy Apple ships
@@ -134,6 +134,10 @@ change every item in every phase afterwards.
 | Rehearse | `--dry-run` | `-DryRun` |
 | Inventory | `--audit` | `-Audit` |
 | Update installed tools | `--update` | `-Update` |
+| Refresh catalog versions | `--self-update` | `-SelfUpdate` |
+| Pin a runtime | `--pin lang.python=3.12` | `-Pin lang.python=3.12` |
+| Add another runtime version | `--extra lang.python=3.12` | `-Extra lang.python=3.12` |
+| Add a catalog item | `--add tree` | `-Add tree` |
 | Progress | `--status` | `-Status` |
 | Re-check done phases | `--verify` | `-Verify` |
 | One phase | `--phase 3` | `-Phase 3` |

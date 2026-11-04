@@ -66,6 +66,12 @@ for phase in phases:
             entry = install.get(os_name)
             if not isinstance(entry, dict) or not isinstance(entry.get('type'), str):
                 bad(f'{cap}: install.{os_name}.type is required')
+            elif 'extras' in entry:
+                extras = entry['extras']
+                if not isinstance(extras, list) or not all(isinstance(x, str) and x for x in extras):
+                    bad(f'{cap}: install.{os_name}.extras must be an array of strings')
+        if 'multiple_versions' in item and not isinstance(item['multiple_versions'], bool):
+            bad(f'{cap}: multiple_versions must be true or false')
         version = item.get('version')
         if version is not None:
             if not isinstance(version, dict):

@@ -51,6 +51,8 @@ ITEM_FILTER_GIVEN=0
 # the interactive prompt can skip those.
 PINS=""
 PIN_CLI=""
+EXTRAS=""
+EXTRA_CLI=""
 # shellcheck disable=SC2034  # read by lib/platform-macos.sh
 CLT_CACHE=""
 NEEDS_INPUT_SUMMARY=()
@@ -423,8 +425,10 @@ java_major() {
 _pin_update() {
     local target="$1" cap="$2" ver="$3" out="" entry current
     case "$target" in
-        PINS)    current="$PINS" ;;
-        PIN_CLI) current="$PIN_CLI" ;;
+        PINS)      current="$PINS" ;;
+        PIN_CLI)   current="$PIN_CLI" ;;
+        EXTRAS)    current="$EXTRAS" ;;
+        EXTRA_CLI) current="$EXTRA_CLI" ;;
     esac
     local IFS='|'
     for entry in $current; do
@@ -433,16 +437,20 @@ _pin_update() {
         out="${out}|${entry}"
     done
     case "$target" in
-        PINS)    PINS="${out}|${cap}=${ver}" ;;
-        PIN_CLI) PIN_CLI="${out}|${cap}=${ver}" ;;
+        PINS)      PINS="${out}|${cap}=${ver}" ;;
+        PIN_CLI)   PIN_CLI="${out}|${cap}=${ver}" ;;
+        EXTRAS)    EXTRAS="${out}|${cap}=${ver}" ;;
+        EXTRA_CLI) EXTRA_CLI="${out}|${cap}=${ver}" ;;
     esac
 }
 
 _pin_lookup() {
     local target="$1" cap="$2" entry current
     case "$target" in
-        PINS)    current="$PINS" ;;
-        PIN_CLI) current="$PIN_CLI" ;;
+        PINS)      current="$PINS" ;;
+        PIN_CLI)   current="$PIN_CLI" ;;
+        EXTRAS)    current="$EXTRAS" ;;
+        EXTRA_CLI) current="$EXTRA_CLI" ;;
     esac
     local IFS='|'
     for entry in $current; do
@@ -479,6 +487,52 @@ pin_set() {
     if [[ "$DRY_RUN" != "1" && "$READ_ONLY" != "1" && "$NO_WRITE" != "1" ]]; then
         set_state "PIN_${cap}" "$ver"
     fi
+}
+
+extra_put()      { _pin_update EXTRAS "$1" "$2"; }
+extra_cli_put()  { _pin_update EXTRAS "$1" "$2"; _pin_update EXTRA_CLI "$1" "$2"; }
+extra_from_cli() { [[ -n "$(_pin_lookup EXTRA_CLI "$1")" ]]; }
+
+extra_get() {
+    local cap="$1" val
+    val=$(_pin_lookup EXTRAS "$cap")
+    if [[ -z "$val" ]]; then val=$(get_state "EXTRA_${cap}"); fi
+    printf '%s' "$val"
+}
+
+load_extras() {
+    EXTRAS=""
+    [[ -f "$STATE_FILE" ]] || return 0
+    local key val
+    while IFS='=' read -r key val; do
+        case "$key" in
+            EXTRA_*) extra_put "${key#EXTRA_}" "$val" ;;
+        esac
+    done < "$STATE_FILE"
+}
+
+extra_set() {
+    local cap="$1" list="$2" out="" ver
+    for ver in ${list//,/ }; do
+        [[ -z "$ver" ]] && continue
+        case ",${out}," in
+            *",${ver},"*) ;;
+            *) out="${out:+${out},}${ver}" ;;
+        esac
+    done
+    extra_put "$cap" "$out"
+    if [[ "$DRY_RUN" != "1" && "$READ_ONLY" != "1" && "$NO_WRITE" != "1" ]]; then
+        set_state "EXTRA_${cap}" "$out"
+    fi
+}
+
+extra_list() {
+    local cap="$1" list ver
+    list=$(extra_get "$cap")
+    for ver in ${list//,/ }; do
+        [[ -n "$ver" ]] && printf '%s\n' "$ver"
+    done
+    return 0
 }
 
 versioned_cap() {
@@ -585,6 +639,59 @@ uv_python_default_ok() {
     return 0
 }
 
+runtime_extras_ok() {
+    local cap="$1" ver
+    for ver in $(extra_list "$cap"); do
+        case "$cap" in
+            lang.python) uv_python_installed "$ver" || return 1 ;;
+            lang.node)
+                has_cmd fnm && fnm list 2>/dev/null \
+                    | grep -qE "v${ver//./\\.}([.][0-9]|[[:space:]]|$)" || return 1 ;;
+            lang.java)
+                case "$OS" in
+                    macos) pkg_installed brew "openjdk@${ver}" || return 1 ;;
+                    *)     pkg_installed apt "openjdk-${ver}-jdk" || return 1 ;;
+                esac ;;
+        esac
+    done
+    return 0
+}
+
+runtime_versions() {
+    local cap="$1" ver out=""
+    case "$cap" in
+        lang.python)
+            if has_cmd uv; then
+                out=$(uv python list --only-installed --managed-python 2>/dev/null \
+                    | sed -nE 's/^[[:space:]]*cpython-([0-9]+\.[0-9]+\.[0-9]+)-.*/\1/p' \
+                    | sort -t. -k1,1n -k2,2n -k3,3n | tr '\n' ' ')
+            fi ;;
+        lang.node)
+            if has_cmd fnm; then
+                out=$(fnm list 2>/dev/null \
+                    | sed -nE 's/.*v([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' \
+                    | sort -t. -k1,1n -k2,2n -k3,3n | tr '\n' ' ')
+            fi ;;
+        lang.java)
+            out="$(java_major 2>/dev/null || true)"
+            for ver in $(extra_list "$cap"); do out="${out:+$out }$ver"; done ;;
+    esac
+    printf '%s' "${out% }"
+    return 0
+}
+
+runtime_version_info() {
+    local cap="$1" extra
+    case "$cap" in
+        lang.python) printf 'latest %s' "$(catalog_version "$cap" latest)" ;;
+        lang.node)   printf 'lts %s, latest %s' "$(catalog_version "$cap" lts)" "$(catalog_version "$cap" latest)" ;;
+        lang.java)   printf 'lts %s, latest %s' "$(catalog_version "$cap" stable)" "$(catalog_version "$cap" latest)" ;;
+    esac
+    extra=$(extra_list "$cap" | tr '\n' ' ')
+    [[ -n "${extra% }" ]] && printf ', extras %s' "${extra% }"
+    return 0
+}
+
 # Profiles written before capability keys stopped naming a version still work.
 canonical_capability() {
     case "$1" in
@@ -643,7 +750,11 @@ check_item() {
             [[ -z "$want" || "$want" == "lts" ]] && want=$(catalog_version "$cap" lts)
             [[ -n "$want" ]] || return 1
             pat="${want//./\\.}"
-            has_cmd fnm && fnm list 2>/dev/null | grep -qE "v${pat}([.][0-9]|[[:space:]]|$)"
+            if has_cmd fnm && fnm list 2>/dev/null | grep -qE "v${pat}([.][0-9]|[[:space:]]|$)"; then
+                runtime_extras_ok "$cap"
+            else
+                return 1
+            fi
             ;;
         py)
             local want="$arg" pat
@@ -652,9 +763,9 @@ check_item() {
             [[ -n "$want" ]] || return 1
             pat="${want//./\\.}"
             if uv_python_installed "$want"; then
-                uv_python_default_ok "$want"
+                uv_python_default_ok "$want" && runtime_extras_ok "$cap"
             else
-                has_cmd uv && uv python list 2>/dev/null | grep -qE "cpython-${pat}([.-]|$)"
+                has_cmd uv && uv python list 2>/dev/null | grep -qE "cpython-${pat}([.-]|$)" && runtime_extras_ok "$cap"
             fi
             ;;
         model)  has_cmd ollama && ollama list 2>/dev/null | grep -q "$arg" ;;
@@ -670,7 +781,7 @@ check_item() {
             local want="$arg"
             [[ "$want" == "lts" ]] && want=$(pin_get "$cap")
             [[ -z "$want" || "$want" == "lts" ]] && want=$(catalog_version "$cap" stable)
-            [[ "$(java_major || true)" == "$want" ]]
+            [[ "$(java_major || true)" == "$want" ]] && runtime_extras_ok "$cap"
             ;;
         never)  return 1 ;;
         *)      return 1 ;;
@@ -1156,8 +1267,54 @@ install_action() {
 }
 
 # ── Dispatch ────────────────────────────────────────────────────────────────
+catalog_extras() {
+    local cap="$1" os_name="$2"
+    jq -r --arg c "$cap" --arg os "$os_name" \
+        '.phases[].items[] | select(.capability==$c) | .install[$os].extras[]?' \
+        "$CATALOG_FILE" 2>/dev/null
+}
+
+install_extras() {
+    local cap="$1" type="$2" default_pkg="$3" e rc=0
+    local -a extras=()
+    while IFS= read -r e; do
+        [[ -n "$e" ]] && extras+=("$e")
+    done < <(catalog_extras "$cap" "$OS")
+    case "$cap" in
+        lang.python|lang.node)
+            while IFS= read -r e; do
+                [[ -n "$e" ]] && extras+=("$e")
+            done < <(extra_list "$cap") ;;
+        lang.java)
+            while IFS= read -r e; do
+                case "$OS" in
+                    macos) extras+=("openjdk@${e}") ;;
+                    *)     extras+=("openjdk-${e}-jdk") ;;
+                esac
+            done < <(extra_list "$cap") ;;
+    esac
+    if (( ${#extras[@]} > 0 )); then
+    for e in "${extras[@]}"; do
+        [[ -z "$e" || "$e" == "$default_pkg" ]] && continue
+        case "$type" in
+            brew)        install_brew "$e" "$cap extra" || rc=1 ;;
+            cask)        install_cask "$e" "$cap extra" || rc=1 ;;
+            apt)         install_apt "$e" "$cap extra" || rc=1 ;;
+            snap|snap-classic) install_snap "$e" "$cap extra" "" || rc=1 ;;
+            uv-py)
+                if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] uv python install $e"; else uv python install "$e" || rc=1; fi ;;
+            fnm-node)
+                if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] fnm install $e"; else fnm install "$e" || rc=1; fi ;;
+            *)
+                log_warn "no extra-version installer for type '$type'"; rc=1 ;;
+        esac
+    done
+    fi
+    return $rc
+}
+
 install_capability() {
-    local cap="$1" name="$2" check="${3:-}" info_line type pkg extra
+    local cap="$1" name="$2" check="${3:-}" info_line type pkg extra rc=0
     info_line=$(effective_resolve "$cap")
     IFS='|' read -r type pkg extra <<< "$info_line"
     case "$type" in
@@ -1180,6 +1337,14 @@ install_capability() {
         action)         install_action "$pkg" ;;
         *)              log_warn "no installer for type '$type'"; return 1 ;;
     esac
+    rc=$?
+    if (( rc == 0 )); then
+        case "$type" in
+            brew|cask|apt|snap|snap-classic|uv-py|fnm-node)
+                install_extras "$cap" "$type" "$pkg" || rc=1 ;;
+        esac
+    fi
+    return $rc
 }
 
 # Some tools need one more step after the package lands (register a JDK with
@@ -1202,7 +1367,7 @@ cmd_revert_plan() {
     else
         warn "No install history found; this may list tools you installed yourself."
     fi
-    for p in $(seq 1 10); do
+    for p in $(seq 1 11); do
         load_catalog "$p"
         local printed_phase=0
         for i in "${!CAT[@]}"; do
@@ -1267,7 +1432,7 @@ validate_item_filter() {
     for tok in $list; do
         tok=$(canonical_capability "$tok")
         found=0
-        for p in $(seq 1 10); do
+        for p in $(seq 1 11); do
             load_catalog "$p"
             for cap in "${CAT[@]}"; do
                 if [[ "${cap%%|*}" == "$tok" ]]; then found=1; break 2; fi
@@ -1315,7 +1480,7 @@ render_phase() {
 
     printf '\n'
     rule
-    printf '  %s\n' "${CYAN}${BOLD}Phase ${p} of 10 · $(phase_title "$p")${NC}"
+    printf '  %s\n' "${CYAN}${BOLD}Phase ${p} of 11 · $(phase_title "$p")${NC}"
     rule
     printf '  %s\n' "${DIM}$(phase_outcome "$p")${NC}"
     printf '\n'
@@ -1335,8 +1500,13 @@ render_phase() {
         if [[ "$tier" == "req" ]]; then tierlabel="REQUIRED"; else tierlabel=""; fi
         sizeh=$(human_mb "$mb")
         pin=$(pin_get "$cap")
+        extra=$(extra_get "$cap")
         shown="$name"
-        [[ -n "$pin" ]] && shown="$name [$pin]"
+        if [[ -n "$pin" ]]; then
+            shown="$name [$pin${extra:+, +$extra}]"
+        elif [[ -n "$extra" ]]; then
+            shown="$name [+$extra]"
+        fi
 
         if [[ "${INST[$i]}" == "1" ]]; then
             printf '  %2d %s %-28s %-9s %8s  %s\n' "$idx" "$box" "$shown" "$tierlabel" "$sizeh" "$desc"
@@ -1575,22 +1745,32 @@ run_phase() {
     # Ask for versions only for items the user actually selected. A value from
     # --pin skips the prompt; a previously saved pin becomes the default.
     if [[ "$ASSUME_YES" != "1" ]] && [[ -t 0 ]]; then
-        local vi cur v
+        local vi cur v ans
         for vi in "${!CAT[@]}"; do
             if [[ "${INST[$vi]}" != "0" ]] || [[ "${SEL[$vi]}" != "1" ]]; then continue; fi
             IFS='|' read -r cap name mb desc tier check <<< "${CAT[$vi]}"
             versioned_cap "$cap" || continue
-            pin_from_cli "$cap" && continue
-            cur=$(pin_get "$cap")
-            [[ -z "$cur" ]] && cur=$(pin_default "$cap")
-            printf '\n  %s\n' "${BOLD}${name}${NC}"
-            read -r -p "  Version [$cur]: " v || v=""
-            v="${v//[[:space:]]/}"
-            [[ -z "$v" ]] && v="$cur"
-            if validate_pin "$cap" "$v"; then
-                pin_set "$cap" "$v"
-            else
-                warn "Keeping $cur for $cap"
+            if ! pin_from_cli "$cap"; then
+                cur=$(pin_get "$cap")
+                [[ -z "$cur" ]] && cur=$(pin_default "$cap")
+                printf '\n  %s\n' "${BOLD}${name}${NC}"
+                read -r -p "  Version [$cur]: " v || v=""
+                v="${v//[[:space:]]/}"
+                [[ -z "$v" ]] && v="$cur"
+                if validate_pin "$cap" "$v"; then
+                    pin_set "$cap" "$v"
+                else
+                    warn "Keeping $cur for $cap"
+                fi
+            fi
+            if ! extra_from_cli "$cap"; then
+                read -r -p "  Add another $name version? [y/N]: " ans || ans=""
+                case "$ans" in
+                    y|Y)
+                        read -r -p "  Additional version(s), comma-separated: " v || v=""
+                        if [[ -n "$v" ]]; then extra_set "$cap" "$v"; fi
+                        ;;
+                esac
             fi
         done
     fi
@@ -1755,6 +1935,10 @@ update_capable() {
 update_state_of() {
     local type="$1" pkg="$2" extra="${3:-}" cap="${4:-}"
     local latest stored
+    if versioned_cap "$cap" && ! runtime_extras_ok "$cap"; then
+        printf '1'
+        return 0
+    fi
     case "$type" in
         brew)              if word_in "$pkg" "$OUTDATED_BREW"; then printf '1'; else printf '0'; fi ;;
         brew-tap)          if word_in "$extra" "$OUTDATED_BREW"; then printf '1'; else printf '0'; fi ;;
@@ -1791,9 +1975,9 @@ update_state_of() {
 }
 
 build_update_list() {
-    UPD_CAPS=(); UPD_NAMES=(); UPD_SEL=(); UPD_STATE=()
-    local p i item cap name mb desc tier check type pkg extra st n
-    for p in $(seq 1 10); do
+    UPD_CAPS=(); UPD_NAMES=(); UPD_SEL=(); UPD_STATE=(); UPD_INFO=()
+    local p i item cap name mb desc tier check type pkg extra st n info
+    for p in $(seq 1 11); do
         load_catalog "$p"
         for i in "${!CAT[@]}"; do
             item="${CAT[$i]}"
@@ -1802,10 +1986,15 @@ build_update_list() {
             if ! update_capable "$type"; then continue; fi
             if ! check_item "$check" "$type" "$pkg" "$cap"; then continue; fi
             st=$(update_state_of "$type" "$pkg" "$extra" "$cap")
+            info=""
+            if versioned_cap "$cap"; then
+                info="installed: $(runtime_versions "$cap")  |  $(runtime_version_info "$cap")"
+            fi
             n=${#UPD_CAPS[@]}
             UPD_CAPS[$n]="$cap"
             UPD_NAMES[$n]="$name"
             UPD_STATE[$n]="$st"
+            UPD_INFO[$n]="$info"
             if [[ "$st" == "1" ]]; then UPD_SEL[$n]="1"; else UPD_SEL[$n]="0"; fi
         done
     done
@@ -1831,6 +2020,9 @@ render_update() {
             *) status="${DIM}installed${NC}" ;;
         esac
         printf '  %2d %s %-28s %s\n' "$(( i + 1 ))" "$box" "${UPD_NAMES[$i]}" "$status"
+        if [[ -n "${UPD_INFO[$i]:-}" ]]; then
+            printf '       %s\n' "${DIM}${UPD_INFO[$i]}${NC}"
+        fi
     done
     printf '\n'
     printf '  %s\n' "${DIM}[x] will update   [ ] left alone${NC}"
@@ -1936,7 +2128,7 @@ upd_model() {
 
 
 update_capability() {
-    local cap="$1" name="$2" line type pkg extra
+    local cap="$1" name="$2" line type pkg extra rc=0
     line=$(effective_resolve "$cap")
     IFS='|' read -r type pkg extra <<< "$line"
     case "$type" in
@@ -1954,6 +2146,11 @@ update_capability() {
         script-tag)        install_script_tag "$pkg" "$name" "$extra" "$cap" ;;
         *)                 log_warn "no update path for type '$type'"; return 1 ;;
     esac
+    rc=$?
+    if (( rc == 0 )) && versioned_cap "$cap"; then
+        install_extras "$cap" "$type" "$pkg" || rc=1
+    fi
+    return $rc
 }
 
 update_help() {
@@ -2144,13 +2341,13 @@ show_status() {
 }
 
 cmd_audit() {
-    local p i item cap name mb desc tier check type pkg extra
+    local p i item cap name mb desc tier check type pkg extra vinfo
     local ok=0 missing=0 unavailable=0 skipped=0
     printf '\n'
     rule
     printf '  %s\n' "${CYAN}${BOLD}Audit of this machine${NC}   $(os_label)   $(date '+%Y-%m-%d %H:%M')"
     rule
-    for p in $(seq 1 10); do
+    for p in $(seq 1 11); do
         load_catalog "$p"
         local printed=0
         for i in "${!CAT[@]}"; do
@@ -2167,13 +2364,19 @@ cmd_audit() {
                 printf '       %s %-28s %s\n' "${DIM}--${NC}" "$name" "${DIM}not on this OS${NC}"
             elif check_item "$check" "$type" "$pkg" "$cap"; then
                 ok=$(( ok + 1 ))
-                printf '       %s %-28s %s\n' "${GREEN}ok${NC}" "$name" "${DIM}installed${NC}"
+                vinfo=""
+                if versioned_cap "$cap"; then
+                    vinfo="  [versions: $(runtime_versions "$cap" | sed 's/ /, /g'); $(runtime_version_info "$cap")]"
+                fi
+                printf '       %s %-28s %s%s\n' "${GREEN}ok${NC}" "$name" "${DIM}installed${NC}" "$vinfo"
             elif is_skipped "$p" "$cap"; then
                 skipped=$(( skipped + 1 ))
                 printf '       %s %-28s %s\n' "${DIM}--${NC}" "$name" "${DIM}skipped by you${NC}"
             else
                 missing=$(( missing + 1 ))
-                printf '       %s %-28s %s\n' "${YELLOW}..${NC}" "$name" "missing"
+                vinfo=""
+                if versioned_cap "$cap"; then vinfo="  ($(runtime_version_info "$cap"))"; fi
+                printf '       %s %-28s %s%s\n' "${YELLOW}..${NC}" "$name" "missing" "$vinfo"
             fi
         done
     done
@@ -2193,7 +2396,7 @@ cmd_health() {
     rule
     printf '  %s\n' "${CYAN}${BOLD}Health of this machine${NC}   $(os_label)"
     rule
-    for p in $(seq 1 10); do
+    for p in $(seq 1 11); do
         load_catalog "$p"
         ok=0; total=0
         for i in "${!CAT[@]}"; do
@@ -2226,7 +2429,7 @@ cmd_health() {
 
 verify_state_integrity() {
     local p i item cap name mb desc tier check type pkg extra stale
-    for p in $(seq 1 10); do
+    for p in $(seq 1 11); do
         if [[ "$(phase_status "$p")" != "DONE" ]]; then continue; fi
         load_catalog "$p"
         stale=0
@@ -2325,9 +2528,357 @@ cmd_self_update() {
     step "Commit catalog.json so other machines use the same versions."
 }
 
+# ── Add a catalog item ──────────────────────────────────────────────────────
+# Minimal flow: one name -> search the current OS -> pick a result -> confirm
+# or edit the prefilled fields. Other OS entries default to "na" and are
+# editable, because a single host cannot run every package manager.
+ADD_RESULTS=()
+
+add_search_brew() {
+    local query="$1" name ver desc names all info
+    ADD_RESULTS=()
+    all=$(HOMEBREW_NO_AUTO_UPDATE=1 brew search --formula "$query" 2>/dev/null || true)
+    if printf '%s\n' "$all" | grep -Fxq "$query"; then
+        names="$query
+$(printf '%s\n' "$all" | grep -Fxv "$query" | head -n 7)"
+    else
+        names=$(printf '%s\n' "$all" | head -n 8)
+    fi
+    while IFS= read -r name; do
+        [[ -z "$name" || "$name" == "==>"* ]] && continue
+        ver=""
+        desc=""
+        info=$(HOMEBREW_NO_AUTO_UPDATE=1 brew info --json=v2 "$name" 2>/dev/null || true)
+        if [[ -n "$info" ]]; then
+            ver=$(printf '%s' "$info" | jq -r '.formulae[0].versions.stable // .casks[0].version // ""' 2>/dev/null || true)
+            desc=$(printf '%s' "$info" | jq -r '.formulae[0].desc // .casks[0].desc // ""' 2>/dev/null || true)
+        fi
+        ADD_RESULTS+=("brew|$name|$ver|$desc")
+    done <<< "$names"
+    if (( ${#ADD_RESULTS[@]} == 0 )); then
+        all=$(HOMEBREW_NO_AUTO_UPDATE=1 brew search "$query" 2>/dev/null || true)
+        if printf '%s\n' "$all" | grep -Fxq "$query"; then
+            names="$query
+$(printf '%s\n' "$all" | grep -Fxv "$query" | head -n 7)"
+        else
+            names=$(printf '%s\n' "$all" | head -n 8)
+        fi
+        while IFS= read -r name; do
+            [[ -z "$name" || "$name" == "==>"* ]] && continue
+            info=$(HOMEBREW_NO_AUTO_UPDATE=1 brew info --json=v2 "$name" 2>/dev/null || true)
+            ver=$(printf '%s' "$info" | jq -r '.casks[0].version // .formulae[0].versions.stable // ""' 2>/dev/null || true)
+            desc=$(printf '%s' "$info" | jq -r '.casks[0].desc // .formulae[0].desc // ""' 2>/dev/null || true)
+            ADD_RESULTS+=("cask|$name|$ver|$desc")
+        done <<< "$names"
+    fi
+}
+
+add_search_apt() {
+    local query="$1" line pkg desc ver
+    ADD_RESULTS=()
+    while IFS= read -r line; do
+        [[ -z "$line" ]] && continue
+        pkg="${line%% - *}"
+        desc="${line#* - }"
+        ver=$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/{print $2; exit}')
+        ADD_RESULTS+=("apt|$pkg|$ver|$desc")
+    done < <(apt-cache search "$query" 2>/dev/null | head -n 8)
+}
+
+add_search_snap() {
+    local query="$1" line pkg ver desc
+    ADD_RESULTS=()
+    while IFS= read -r line; do
+        [[ -z "$line" || "$line" == Name* || "$line" == ---* ]] && continue
+        pkg=$(printf '%s' "$line" | awk '{print $1}')
+        ver=$(printf '%s' "$line" | awk '{print $2}')
+        desc=$(printf '%s' "$line" | cut -d' ' -f4-)
+        ADD_RESULTS+=("snap|$pkg|$ver|$desc")
+    done < <(snap find "$query" 2>/dev/null | head -n 9)
+}
+
+add_search() {
+    local query="$1" source="${2:-}"
+    ADD_RESULTS=()
+    case "$OS" in
+        macos)
+            if [[ "$source" == "brew" || -z "$source" ]]; then
+                if has_cmd brew; then add_search_brew "$query"; fi
+            fi
+            ;;
+        linux|wsl)
+            if [[ "$source" == "apt" || -z "$source" ]]; then
+                if has_cmd apt-cache; then add_search_apt "$query"; fi
+            fi
+            if (( ${#ADD_RESULTS[@]} == 0 )); then
+                if [[ "$source" == "snap" || -z "$source" ]] && has_cmd snap; then add_search_snap "$query"; fi
+            fi
+            ;;
+    esac
+}
+
+add_pick_result() {
+    local i choice src pkg ver desc
+    if (( ${#ADD_RESULTS[@]} == 0 )); then
+        error "No package found for '$1'."
+        step "Try a different name, --source brew|apt|snap, or --type/--package."
+        return 1
+    fi
+    if (( ${#ADD_RESULTS[@]} == 1 )); then
+        IFS='|' read -r ADD_SOURCE ADD_PACKAGE ADD_VERSION ADD_DESC <<< "${ADD_RESULTS[0]}"
+        confirm "Use $ADD_SOURCE package '$ADD_PACKAGE' ($ADD_VERSION)?" && return 0
+        info "Cancelled."
+        return 1
+    fi
+    printf '\n  Found %d matches for "%s":\n\n' "${#ADD_RESULTS[@]}" "$1"
+    for i in "${!ADD_RESULTS[@]}"; do
+        IFS='|' read -r src pkg ver desc <<< "${ADD_RESULTS[$i]}"
+        printf '  %2d  %-6s %-24s %-12s %s\n' "$((i+1))" "$src" "$pkg" "$ver" "$desc"
+    done
+    if [[ "$ASSUME_YES" == "1" ]]; then
+        for i in "${!ADD_RESULTS[@]}"; do
+            IFS='|' read -r src pkg ver desc <<< "${ADD_RESULTS[$i]}"
+            if [[ "$pkg" == "$1" || "$pkg" == "$1@"* || "${pkg%%@*}" == "$1" ]]; then
+                ADD_SOURCE="$src"; ADD_PACKAGE="$pkg"; ADD_VERSION="$ver"; ADD_DESC="$desc"
+                return 0
+            fi
+        done
+        error "Multiple matches for '$1'; rerun without --yes or use --type/--package."
+        return 1
+    fi
+    while :; do
+        read -r -p "  Choose 1-${#ADD_RESULTS[@]}, r to refine, q to cancel: " choice || choice=""
+        case "$choice" in
+            q|Q) info "Cancelled."; return 1 ;;
+            r|R) return 1 ;;
+            ''|*[!0-9]*) warn "Enter a number from 1 to ${#ADD_RESULTS[@]}."; continue ;;
+        esac
+        if (( choice < 1 || choice > ${#ADD_RESULTS[@]} )); then
+            warn "Enter a number from 1 to ${#ADD_RESULTS[@]}."
+            continue
+        fi
+        IFS='|' read -r ADD_SOURCE ADD_PACKAGE ADD_VERSION ADD_DESC <<< "${ADD_RESULTS[$((choice-1))]}"
+        return 0
+    done
+}
+
+add_infer_area() {
+    case "$1" in
+        python|node|go|rust|java|ruby|php|elixir|erlang|kotlin|scala|clojure|haskell|perl|lua|zig|nim)
+            printf 'lang' ;;
+        kubectl|helm|docker|terraform|aws|gcloud|az|k9s|flyctl|lazydocker)
+            printf 'ops' ;;
+        psql|pgcli|redis-cli|mongo|mysql)
+            printf 'data' ;;
+        code|cursor|warp|iterm|postman|dbeaver)
+            printf 'app' ;;
+        *)
+            printf 'tools' ;;
+    esac
+}
+
+add_default_capability() {
+    local name="$1" slug area
+    slug=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g')
+    area=$(add_infer_area "$name")
+    printf '%s.%s' "$area" "$slug"
+}
+
+add_existing_package() {
+    local os_name="$1" type="$2" pkg="$3"
+    [[ -z "$pkg" || "$type" == "na" ]] && return 0
+    jq -r --arg os "$os_name" --arg t "$type" --arg p "$pkg" '
+        .phases[].items[]
+        | select(.install[$os].type == $t and .install[$os].package == $p)
+        | .capability' "$CATALOG_FILE" 2>/dev/null | head -n 1
+}
+
+add_check_duplicates() {
+    local cap="$1" name="$2" mt="$3" mp="$4" lt="$5" lp="$6" wt="$7" wp="$8" existing
+    existing=$(jq -r --arg c "$cap" '.phases[].items[] | select(.capability==$c) | .capability' "$CATALOG_FILE" 2>/dev/null | head -n 1)
+    if [[ -n "$existing" ]]; then
+        error "$cap already exists."
+        step "Edit that item or choose a different capability."
+        return 1
+    fi
+    existing=$(jq -r --arg n "$name" '.phases[].items[] | select((.name | ascii_downcase) == ($n | ascii_downcase)) | .capability' "$CATALOG_FILE" 2>/dev/null | head -n 1)
+    if [[ -n "$existing" ]]; then
+        error "$name already exists as $existing."
+        step "Edit that item instead of adding a duplicate."
+        return 1
+    fi
+    existing=$(add_existing_package macos "$mt" "$mp")
+    [[ -n "$existing" ]] && { error "macOS package '$mp' already belongs to $existing."; return 1; }
+    existing=$(add_existing_package linux "$lt" "$lp")
+    [[ -n "$existing" ]] && { error "Linux package '$lp' already belongs to $existing."; return 1; }
+    existing=$(add_existing_package windows "$wt" "$wp")
+    [[ -n "$existing" ]] && { error "Windows package '$wp' already belongs to $existing."; return 1; }
+    return 0
+}
+
+cmd_add() {
+    local query="$1" source="${2:-}" force_type="${3:-}" force_package="${4:-}"
+    local cap name phase=1 tier=3 size=5 desc check checkwin
+    local mt=na mp= me= lt=na lp= le= wt=na wp= we=
+    local multi=0 mextras="" lextras="" wextras=""
+    local item tmp choice field answer
+    require_jq || return 1
+
+    if [[ -n "$force_type" || -n "$force_package" ]]; then
+        [[ -n "$force_type" && -n "$force_package" ]] || {
+            error "Manual add needs both --type and --package."
+            return 1
+        }
+        ADD_SOURCE="$force_type"
+        ADD_PACKAGE="$force_package"
+        ADD_VERSION=""
+        ADD_DESC=""
+    else
+        if [[ -z "$query" ]]; then
+            error "--add needs a tool or package name."
+            return 1
+        fi
+        info "Searching for '$query'..."
+        add_search "$query" "$source"
+        add_pick_result "$query" || return 1
+    fi
+
+    if [[ -n "$force_type" && -n "$force_package" && -n "$query" ]]; then
+        name="${query%%@*}"
+    else
+        name="${ADD_PACKAGE%%@*}"
+    fi
+    desc="${ADD_DESC:-$name}"
+    local binary="${ADD_PACKAGE%%@*}"
+    cap=$(add_default_capability "$name")
+    phase=11
+    check="cmd:$binary"
+    checkwin="$check"
+
+    case "$OS" in
+        macos)
+            mt="$ADD_SOURCE"; mp="$ADD_PACKAGE"
+            ;;
+        linux|wsl)
+            lt="$ADD_SOURCE"; lp="$ADD_PACKAGE"
+            ;;
+    esac
+    [[ "$wt" == "na" ]] && checkwin="na"
+
+    add_check_duplicates "$cap" "$name" "$mt" "$mp" "$lt" "$lp" "$wt" "$wp" || return 1
+
+    while :; do
+        printf '\n  Add "%s"?\n\n' "$name"
+        printf '    1  capability   %s\n' "$cap"
+        printf '    2  phase        %s\n' "$phase"
+        printf '    3  tier         %s\n' "$tier"
+        printf '    4  size_mb      %s\n' "$size"
+        printf '    5  description  %s\n' "$desc"
+        printf '    6  check        %s\n' "$check"
+        printf '    7  macOS        %s:%s\n' "$mt" "$mp"
+        printf '    8  Linux        %s:%s\n' "$lt" "$lp"
+        printf '    9  Windows      %s:%s\n' "$wt" "$wp"
+        printf '   10  multiple_versions  %s\n' "$([[ "$multi" == "1" ]] && echo true || echo false)"
+        if [[ "$multi" == "1" ]]; then
+            printf '   11  extra versions      %s %s %s\n' "${mextras:--}" "${lextras:--}" "${wextras:--}"
+        fi
+        printf '\n'
+        if [[ "$ASSUME_YES" == "1" ]]; then break; fi
+        read -r -p "  Enter = save   e = edit   q = cancel: " choice || choice=""
+        case "$choice" in
+            '') break ;;
+            q|Q) info "Cancelled."; return 0 ;;
+            e|E|*) ;;
+        esac
+        read -r -p "  Edit which field (1-9): " field || field=""
+        case "$field" in
+            1) read -r -p "  capability [$cap]: " answer; cap="${answer:-$cap}" ;;
+            2) read -r -p "  phase [$phase]: " answer; phase="${answer:-$phase}" ;;
+            3) read -r -p "  tier [$tier]: " answer; tier="${answer:-$tier}" ;;
+            4) read -r -p "  size_mb [$size]: " answer; size="${answer:-$size}" ;;
+            5) read -r -p "  description [$desc]: " answer; desc="${answer:-$desc}" ;;
+            6) read -r -p "  check [$check]: " answer; check="${answer:-$check}" ;;
+            7) read -r -p "  macOS type:package [$mt:$mp]: " answer
+               [[ -n "$answer" ]] && { mt="${answer%%:*}"; mp="${answer#*:}"; } ;;
+            8) read -r -p "  Linux type:package [$lt:$lp]: " answer
+               [[ -n "$answer" ]] && { lt="${answer%%:*}"; lp="${answer#*:}"; } ;;
+            9) read -r -p "  Windows type:package [$wt:$wp]: " answer
+               [[ -n "$answer" ]] && { wt="${answer%%:*}"; wp="${answer#*:}"; } ;;
+            10) read -r -p "  Support multiple versions? [y/N]: " answer
+                case "$answer" in
+                    y|Y)
+                        multi=1
+                        read -r -p "  Extra packages/versions for $(os_label) (comma-separated): " answer
+                        case "$OS" in
+                            macos) mextras="$answer" ;;
+                            linux|wsl) lextras="$answer" ;;
+                        esac
+                        ;;
+                    *) multi=0 ;;
+                esac ;;
+            11) read -r -p "  Extra macOS packages: [$mextras]: " answer; [[ -n "$answer" ]] && mextras="$answer"
+                read -r -p "  Extra Linux packages: [$lextras]: " answer; [[ -n "$answer" ]] && lextras="$answer"
+                read -r -p "  Extra Windows packages: [$wextras]: " answer; [[ -n "$answer" ]] && wextras="$answer" ;;
+            *) warn "Choose 1-11." ;;
+        esac
+    done
+
+    case "$phase" in ''|*[!0-9]*) error "phase must be 1-11"; return 1 ;; esac
+    if (( phase < 1 || phase > 11 )); then error "phase must be 1-11"; return 1; fi
+    if [[ ! "$tier" =~ ^(req|[1-4])$ ]]; then error "tier must be req or 1-4"; return 1; fi
+    if [[ ! "$size" =~ ^[0-9]+$ ]]; then error "size_mb must be a number"; return 1; fi
+    if [[ ! "$cap" =~ ^[a-z0-9._-]+\.[a-z0-9._-]+$ ]]; then
+        error "capability must look like area.tool (lowercase, dots/dashes/underscores)"
+        return 1
+    fi
+    add_check_duplicates "$cap" "$name" "$mt" "$mp" "$lt" "$lp" "$wt" "$wp" || return 1
+
+    item=$(jq -n \
+        --arg cap "$cap" --arg name "$name" --argjson size "$size" --arg desc "$desc" \
+        --arg tier "$tier" --arg check "$check" --arg checkwin "$checkwin" \
+        --arg mt "$mt" --arg mp "$mp" --arg me "$me" \
+        --arg lt "$lt" --arg lp "$lp" --arg le "$le" \
+        --arg wt "$wt" --arg wp "$wp" --arg we "$we" \
+        --arg multi "$multi" --arg mextras "$mextras" --arg lextras "$lextras" --arg wextras "$wextras" '
+        def xlist($s): ($s | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length>0)));
+        def inst($t;$p;$e;$x): {type:$t}
+            + (if $p=="" then {} else {package:$p} end)
+            + (if $e=="" then {} else {extra:$e} end)
+            + (if ($x|length)>0 then {extras:$x} else {} end);
+        {capability:$cap,name:$name,size_mb:$size,description:$desc,tier:$tier,check:$check,
+         install:{macos:inst($mt;$mp;$me;xlist($mextras)),linux:inst($lt;$lp;$le;xlist($lextras)),windows:inst($wt;$wp;$we;xlist($wextras))}}
+        + (if $checkwin != $check then {check_windows:$checkwin} else {} end)
+        + (if $multi == "1" then {multiple_versions:true} else {} end)')
+
+    if [[ "$DRY_RUN" == "1" ]]; then
+        printf '%s\n' "$item"
+        info "Dry run: catalog.json was not changed."
+        return 0
+    fi
+
+    tmp="$CATALOG_FILE.tmp.$$"
+    if ! jq --argjson p "$phase" --argjson item "$item" \
+        '.phases |= map(if .id==$p then .items += [$item] else . end)' \
+        "$CATALOG_FILE" > "$tmp"; then
+        rm -f "$tmp"
+        error "Could not update catalog.json."
+        return 1
+    fi
+    if ! jq -e '.version == 1 and (.phases | type == "array")' "$tmp" >/dev/null 2>&1; then
+        rm -f "$tmp"
+        error "The new catalog.json failed validation; the file was not changed."
+        return 1
+    fi
+    mv "$tmp" "$CATALOG_FILE"
+    load_catalog_data
+    success "Added $cap to phase $phase."
+    step "Run 'make catalog' to refresh docs/catalog.md."
+    return 0
+}
+
 # ── Profile export / import ─────────────────────────────────────────────────
 cmd_export() {
-    local out="${1:-$PROFILE_FILE}" p i item cap name mb desc tier check pin
+    local out="${1:-$PROFILE_FILE}" p i item cap name mb desc tier check pin extra
     local tmp="$out.tmp.$$"
     if [[ "$DRY_RUN" == "1" ]]; then
         info "[dry-run] would write a profile to $out"
@@ -2341,24 +2892,25 @@ cmd_export() {
         printf '# preset\t%s\n' "$PRESET"
         printf '# created\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')"
         printf '# ver\t%s\n' "$VERSION"
-        printf 'capability\tselected\tversion\n'
-        for p in $(seq 1 10); do
+        printf 'capability\tselected\tversion\textras\n'
+        for p in $(seq 1 11); do
             load_catalog "$p"
             for i in "${!CAT[@]}"; do
                 item="${CAT[$i]}"
                 IFS='|' read -r cap name mb desc tier check <<< "$item"
                 IFS='|' read -r x_type x_pkg _ <<< "$(effective_resolve "$cap")"
                 pin=$(pin_get "$cap")
+                extra=$(extra_get "$cap")
                 if [[ "$x_type" == "na" ]]; then
-                    printf '%s\t0\t%s\n' "$cap" "$pin"
+                    printf '%s\t0\t%s\t%s\n' "$cap" "$pin" "$extra"
                 elif check_item "$check" "$x_type" "$x_pkg" "$cap"; then
-                    printf '%s\t1\t%s\n' "$cap" "$pin"     # you already have it
+                    printf '%s\t1\t%s\t%s\n' "$cap" "$pin" "$extra"     # you already have it
                 elif is_skipped "$p" "$cap"; then
-                    printf '%s\t0\t%s\n' "$cap" "$pin"     # you said no
+                    printf '%s\t0\t%s\t%s\n' "$cap" "$pin" "$extra"     # you said no
                 elif tier_included "$tier"; then
-                    printf '%s\t1\t%s\n' "$cap" "$pin"     # your preset asks for it
+                    printf '%s\t1\t%s\t%s\n' "$cap" "$pin" "$extra"     # your preset asks for it
                 else
-                    printf '%s\t0\t%s\n' "$cap" "$pin"
+                    printf '%s\t0\t%s\t%s\n' "$cap" "$pin" "$extra"
                 fi
             done
         done
@@ -2370,7 +2922,7 @@ cmd_export() {
 }
 
 cmd_import() {
-    local file="$1" line cap val ver rest orig_cap count=0
+    local file="$1" line cap val ver rest orig_cap extras count=0
     if [[ ! -f "$file" ]]; then error "No such profile: $file"; return 1; fi
     while IFS= read -r line; do
         case "$line" in
@@ -2378,8 +2930,16 @@ cmd_import() {
             \#*) continue ;;
             '') continue ;;
         esac
-        ver=""
+        ver=""; extras=""
         case "$line" in
+            *$'\t'*$'\t'*$'\t'*)
+                extras="${line##*$'\t'}"
+                rest="${line%$'\t'*}"
+                ver="${rest##*$'\t'}"
+                rest="${rest%$'\t'*}"
+                cap="${rest%%$'\t'*}"
+                val="${rest##*$'\t'}"
+                ;;
             *$'\t'*$'\t'*)
                 rest="${line%$'\t'*}"
                 ver="${line##*$'\t'}"
@@ -2393,6 +2953,7 @@ cmd_import() {
         esac
         val="${val%$'\r'}"
         ver="${ver%$'\r'}"
+        extras="${extras%$'\r'}"
         orig_cap="$cap"
         cap=$(canonical_capability "$cap")
         if [[ -z "$ver" ]]; then
@@ -2407,6 +2968,7 @@ cmd_import() {
             if [[ -n "$ver" ]] && validate_pin "$cap" "$ver"; then
                 pin_set "$cap" "$ver"
             fi
+            if [[ -n "$extras" ]]; then extra_set "$cap" "$extras"; fi
             count=$(( count + 1 ))
         fi
     done < "$file"
@@ -2545,7 +3107,7 @@ cmd_project() {
 
 has_capability() {
     local cap="$1" line type pkg extra p found=0
-    for p in $(seq 1 10); do
+    for p in $(seq 1 11); do
         load_catalog "$p"
         local i item check name mb desc tier
         for i in "${!CAT[@]}"; do
@@ -2574,7 +3136,7 @@ cmd_selfcheck() {
     rule
     printf '  %s\n' "${CYAN}${BOLD}Self-check${NC}"
     rule
-    for p in $(seq 1 10); do
+    for p in $(seq 1 11); do
         load_catalog "$p"
         for i in "${!CAT[@]}"; do
             IFS='|' read -r cap name mb desc tier check <<< "${CAT[$i]}"
@@ -2632,10 +3194,12 @@ USAGE
   $PROG --phase 3            run just one phase
   $PROG --items a,b          install or audit only these capability keys
   $PROG --pin cap=version    pin a runtime (lang.python=3.12, lang.node=22, lang.java=21)
+  $PROG --extra cap=version  also install another runtime version (repeatable)
   $PROG --audit              what is installed, what is missing
   $PROG --selfcheck          validate the catalog (no changes)
   $PROG --update             update installed tools, pick which ones
   $PROG --self-update        refresh latest/stable versions in catalog.json
+  $PROG --add name           search and add a tool to catalog.json
   $PROG --project [dir]      what does this repo need
   $PROG --export [file]      save your choices for another machine
   $PROG --import <file>      apply saved choices
@@ -2719,17 +3283,19 @@ menu_advanced() {
     printf '   5  Export profile\n'
     printf '   6  Reset progress\n'
     printf '   7  Update catalog versions\n'
+    printf '   8  Add a catalog item\n'
     printf '\n'
     local c="" p=""
     read -r -p "  Choose: " c || c=""
     case "$c" in
         1) DRY_RUN=1; do_setup 1 ;;
-        2) read -r -p "  Phase number (1-10): " p || p=""; do_phase_filter "${p}" ;;
+        2) read -r -p "  Phase number (1-11): " p || p=""; do_phase_filter "${p}" ;;
         3) show_status ;;
         4) verify_state_integrity; show_status ;;
         5) cmd_export "$PROFILE_FILE" ;;
         6) do_reset ;;
         7) cmd_self_update ;;
+        8) read -r -p "  Tool/package name: " n || n=""; [[ -n "$n" ]] && cmd_add "$n" ;;
         *) info "Nothing chosen." ;;
     esac
 }
@@ -2737,9 +3303,9 @@ menu_advanced() {
 do_phase_filter() {
     local p="$1"
     case "$p" in
-        ''|*[!0-9]*) error "Phase must be a number 1-10"; return 1 ;;
+        ''|*[!0-9]*) error "Phase must be a number 1-11"; return 1 ;;
     esac
-    if (( p < 1 )) || (( p > 10 )); then error "Phase must be between 1 and 10"; return 1; fi
+    if (( p < 1 )) || (( p > 11 )); then error "Phase must be between 1 and 11"; return 1; fi
     if [[ "$(phase_status 0)" != "DONE" ]]; then run_preflight; fi
     run_phase "$p"
     show_status
@@ -2784,7 +3350,7 @@ do_setup() {
     fi
 
     local p st
-    for p in $(seq 1 10); do
+    for p in $(seq 1 11); do
         st=$(phase_status "$p")
         if [[ "$st" == "DONE" ]]; then continue; fi
         if [[ "$st" == "SKIPPED" ]]; then continue; fi
@@ -2891,6 +3457,7 @@ main() {
     # First pass: read every flag. Nothing is executed until the whole command
     # line is understood, so `--phase 3 --dry-run` cannot install anything.
     local mode="" project_arg="" export_arg="" import_arg="" phase_arg="" items_arg="" pin_args=""
+    local add_arg="" add_source="" add_type="" add_package="" extra_args=""
     while (( $# > 0 )); do
         case "$1" in
             -h|--help)    mode="help";    shift ;;
@@ -2899,6 +3466,21 @@ main() {
             --selfcheck)  mode="selfcheck"; shift ;;
             --update)     mode="update";  shift ;;
             --self-update) mode="self_update"; shift ;;
+            --add)
+                if [[ -z "${2:-}" ]]; then error "--add needs a tool or package name"; exit 1; fi
+                mode="add"; add_arg="$2"; shift 2 ;;
+            --source)
+                if [[ -z "${2:-}" ]]; then error "--source needs brew, apt or snap"; exit 1; fi
+                add_source="$2"; shift 2 ;;
+            --type)
+                if [[ -z "${2:-}" ]]; then error "--type needs an installer type"; exit 1; fi
+                add_type="$2"; shift 2 ;;
+            --package)
+                if [[ -z "${2:-}" ]]; then error "--package needs a package name"; exit 1; fi
+                add_package="$2"; shift 2 ;;
+            --extra)
+                if [[ -z "${2:-}" ]]; then error "--extra needs cap=version (e.g. lang.python=3.12)"; exit 1; fi
+                extra_args="${extra_args} ${2}"; shift 2 ;;
             --status)     mode="status";  shift ;;
             --verify)     mode="verify";  shift ;;
             --reset)      mode="reset";   shift ;;
@@ -2923,7 +3505,7 @@ main() {
                 if [[ -z "${2:-}" ]]; then error "--import needs a file"; exit 1; fi
                 import_arg="$2"; shift 2 ;;
             --phase)
-                if [[ -z "${2:-}" ]]; then error "--phase needs a number 1-10"; exit 1; fi
+                if [[ -z "${2:-}" ]]; then error "--phase needs a number 1-11"; exit 1; fi
                 mode="phase"; phase_arg="$2"; shift 2 ;;
             --preset)
                 case "${2:-}" in
@@ -2950,6 +3532,7 @@ main() {
 
     init_paths
     load_pins
+    load_extras
     bootstrap_path
 
     # catalog.json is the source of truth. jq is the only runtime dependency;
@@ -2981,6 +3564,18 @@ main() {
         done
     fi
 
+    if [[ -n "$extra_args" ]]; then
+        for _extra in $(printf '%s' "$extra_args" | tr ',' ' '); do
+            [[ -z "$_extra" ]] && continue
+            if [[ "$_extra" != *=* ]]; then error "--extra needs cap=version: $_extra"; exit 1; fi
+            _cap=$(canonical_capability "${_extra%%=*}")
+            _ver="${_extra#*=}"
+            if ! validate_pin "$_cap" "$_ver"; then exit 1; fi
+            extra_cli_put "$_cap" "$_ver"
+            extra_set "$_cap" "$_ver"
+        done
+    fi
+
     # A capability filter is validated before any phase runs, so a typo fails
     # immediately instead of silently selecting nothing.
     if [[ "$ITEM_FILTER_GIVEN" == "1" ]]; then
@@ -3009,6 +3604,7 @@ main() {
         selfcheck) cmd_selfcheck; exit $? ;;
         update)   run_update; if (( ${#FAILED_SUMMARY[@]} > 0 )); then exit 1; fi; exit 0 ;;
         self_update) cmd_self_update; exit $? ;;
+        add)      cmd_add "$add_arg" "$add_source" "$add_type" "$add_package"; exit $? ;;
         status)   NO_WRITE=1; verify_state_integrity; show_status; exit 0 ;;
         verify)   verify_state_integrity; show_status; exit 0 ;;
         reset)    do_reset; exit 0 ;;

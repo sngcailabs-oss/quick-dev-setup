@@ -181,7 +181,7 @@ This only sets the starting selection. You can still change any item afterwards.
 ### 3. The phase screen
 
 ```
-  Phase 2 of 10 · Git and GitHub
+  Phase 2 of 11 · Git and GitHub
   Clone a repo, commit as yourself, push to GitHub with no password.
 
    1 [ok] Git             REQUIRED    40 MB  newer than the copy Apple ships
@@ -444,6 +444,30 @@ interactive run also asks `Version [latest]:` for each selected runtime, so you
 can choose without remembering the flag. `--yes` uses the saved pin or the
 default. Pinning Java accepts a major (`21`, `25`, `27`) or `lts`.
 
+To keep more than one version of a runtime, answer yes to
+`Add another <name> version?` or pass:
+
+```sh
+devsetup --extra lang.python=3.12 --extra lang.node=22
+```
+
+The main version stays the default; extra versions are installed alongside it.
+`--audit` lists installed versions, and `--update` shows installed versions
+next to the catalog's latest/stable values so you can add or refresh them.
+
+### Adding a tool to the catalog
+
+```sh
+devsetup --add tree
+```
+
+This searches the current OS package manager, shows matches, and prefills the
+item. Accept the defaults or edit any field. New items land in **Phase 11 —
+Custom tools**, default to tier `3` (full preset) and
+`multiple_versions: false`. Use `--dry-run` to print the JSON without writing.
+Other OS entries default to `na`; a single host cannot search every package
+manager.
+
 ### Phase 4 — Node.js and AI agents (~175 MB)
 
 | Tool | Size | Tier | Install path |
@@ -545,6 +569,11 @@ so they are not reachable from the network, all with health checks and named vol
 | macOS tweaks | 3 | see the revert table below |
 | Cleanup | 1 | clears package caches and old temp files |
 
+### Phase 11 — Custom tools
+
+Empty until you add something with `--add`/`-Add`. New items land here by
+default, with tier `3` and `multiple_versions: false`.
+
 ---
 
 ## Presets
@@ -569,6 +598,8 @@ so they are not reachable from the network, all with health checks and named vol
 | Update installed tools | `--update` | `-Update` |
 | Refresh catalog versions | `--self-update` | `-SelfUpdate` |
 | Pin a runtime | `--pin lang.python=3.12` | `-Pin lang.python=3.12` (comma-separate several) |
+| Add another runtime version | `--extra lang.python=3.12` | `-Extra lang.python=3.12` |
+| Add a catalog item | `--add tree` | `-Add tree` |
 | Progress | `--status` | `-Status` |
 | Re-check done phases | `--verify` | `-Verify` |
 | One phase | `--phase 3` | `-Phase 3` |

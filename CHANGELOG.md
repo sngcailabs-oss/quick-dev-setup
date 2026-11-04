@@ -24,6 +24,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   prerequisite for the Bash side.
 - `--self-update` / `-SelfUpdate` refreshes the `latest` / `stable` / `lts`
   values in `catalog.json` from upstream release feeds.
+- `--extra` / `-Extra` and an interactive prompt install additional Python,
+  Node.js or Java versions alongside the default. `--audit` lists installed
+  versions and `--update` shows installed vs latest/stable.
+- `--add` / `-Add` searches the current OS package manager, shows matches, and
+  prefills a new `catalog.json` item in Phase 11 (Custom tools). New items
+  default to tier 3 and `multiple_versions: false`; use `--dry-run` to preview.
 
 ### Changed
 

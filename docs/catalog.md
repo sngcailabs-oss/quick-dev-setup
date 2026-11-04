@@ -171,6 +171,11 @@ the default for one run or profile.
 | `fin.defaults` | macOS tweaks | 3 | action | — | — | `never` | `na` |
 | `fin.cleanup` | Cleanup | 3 | action | action | action | `never` | `never` |
 
+## Phase 11 — Custom tools
+
+| Capability | Name | Tier | macOS | Linux | Windows | Check (bash) | Check (Windows) |
+|---|---|---|---|---|---|---|---|
+
 ## Available on only one OS
 
 These are intentional. Use `na` on the other platforms rather than

@@ -138,7 +138,9 @@ Say you want to add `ripgrep`-like tool `foo`. One data edit, in this order.
 | tier | `req` or `1`–`4` (see below) |
 | check | how to prove it is installed |
 | install | one resolver object per OS (`{"type":"na"}` if unavailable) |
+| install.<os>.extras | optional array of extra packages/versions |
 | version | optional: `latest`, `stable`/`lts`, `pin`, `source` |
+| multiple_versions | optional; `true` enables extra package/version installs |
 
 Tiers map to presets: `req` always, `1` starter, `2` standard, `3` full, `4` ai.
 
@@ -208,7 +210,7 @@ are append-only: adding phase 11 is fine, renumbering existing ones is not.
 
 1. Add a phase object with `id`, `title`, `outcome` and `items` to
    `catalog.json`.
-2. Update the `seq 1 10` / `1..10` loops in `lib/common.sh` and
+2. Update the `seq 1 11` / `1..11` loops in `lib/common.sh` and
    `devsetup.ps1` if the phase count changes.
 3. Run `make catalog` and `make test`.
 

@@ -172,6 +172,17 @@ check "node pin installs the pinned version" "grep -q 'fnm install 22' '$sandbox
 "$script" --dry-run --yes --pin lang.java=21 --items lang.java >"$sandbox/pin.txt" 2>&1
 check "java pin installs the pinned major" "grep -q 'openjdk@21' '$sandbox/pin.txt'"
 
+# Extra runtime versions are installed without changing the default.
+"$script" --dry-run --yes --items lang.python --extra lang.python=3.12 >"$sandbox/extra.txt" 2>&1
+check "extra Python version is planned" "grep -q 'uv python install 3.12' '$sandbox/extra.txt'"
+
+# --add rejects a package that already exists and accepts a new one.
+if [[ "$os_name" == "Darwin" ]]; then add_type=brew; else add_type=apt; fi
+"$script" --add tree --type "$add_type" --package tree --dry-run --yes >/dev/null 2>&1
+check "--add rejects a duplicate package" "[ $? -eq 1 ]"
+"$script" --add definitely-new --type "$add_type" --package definitely-new --dry-run --yes >"$sandbox/add.txt" 2>&1
+check "--add creates a prefilled item" "grep -q 'tools.definitely-new' '$sandbox/add.txt'"
+
 # Phase headings must be present even in --yes mode.
 reset_state
 "$script" --dry-run --yes --preset starter >"$sandbox/heads.txt" 2>&1
