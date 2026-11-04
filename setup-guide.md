@@ -336,8 +336,8 @@ What it does:
 | apt | `apt-get install --only-upgrade <pkg>` |
 | snap | `snap refresh <pkg>` |
 | npm global | `npm install -g <pkg>@latest` |
-| uv Python | `uv python upgrade <ver>` |
-| fnm Node | `fnm install <ver>` |
+| uv Python | `uv python install --default <latest>` |
+| fnm Node | `fnm install --lts && fnm default lts-latest` |
 | Ollama model | `ollama pull <model>` |
 | winget | `winget upgrade --id <id>` |
 
@@ -412,9 +412,9 @@ Identity and the SSH key live here, not at the end, so you can clone on day one.
 | Tool | Size | Tier | Note |
 |---|---|---|---|
 | uv | 15 MB | req | Python versions and venvs, no compiling |
-| Python 3.12 | 60 MB | req | installed by uv |
+| Python (latest) | 60 MB | req | latest stable, installed by uv with `--default` |
 | fnm | 5 MB | req | Node version manager |
-| Node.js 22 LTS | 70 MB | req | installed by fnm |
+| Node.js (latest LTS) | 70 MB | req | latest LTS, installed by fnm |
 | OpenJDK 21 | 300 MB | 2 | current Java LTS |
 | jenv | 1 MB | 2 | switch Java per project (macOS/Linux) |
 | Go | 200 MB | 2 | official snap on Linux, Homebrew on macOS (distro apt Go is often a major behind) |
@@ -626,7 +626,7 @@ That does not remove a single package.
 # ver	1.0.0
 capability	selected
 shell.starship	1
-lang.node22	1
+lang.node	1
 app.warp	0
 ```
 
@@ -654,9 +654,9 @@ cd ~/work/some-repo
   Docker Compose file found
   Git repository
 
-  ok lang.node22
+  ok lang.node
   ok ops.orbstack
-  .. lang.python312  missing
+  .. lang.python  missing
 ```
 
 Read-only. It recognises `package.json`, `pyproject.toml`, `.nvmrc`, `.python-version`, `Dockerfile`, compose files and `.git`.
@@ -677,8 +677,8 @@ Test the setup:
 
 ```sh
 git clone git@github.com:<you>/<something>.git
-node -v      # v22.x
-python3 -V   # 3.12.x
+node -v      # latest LTS, installed by fnm
+python3 -V   # latest stable, installed by uv
 ```
 
 ### macOS
@@ -785,8 +785,8 @@ After the run:
 
 - [ ] `devsetup --audit` shows nothing missing that you wanted
 - [ ] `source ~/.zshrc` works with no errors
-- [ ] `node -v` → v22.x
-- [ ] `python3 -V` → 3.12.x
+- [ ] `node -v` → latest LTS (installed by fnm)
+- [ ] `python3 -V` → latest stable (installed by uv with `--default`)
 - [ ] `java -version` → 21 (if selected)
 - [ ] `git config --global user.email` returns your address
 - [ ] `gh auth status` shows you logged in

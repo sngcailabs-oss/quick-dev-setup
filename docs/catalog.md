@@ -10,7 +10,7 @@ make catalog      # regenerate after changing the catalog
 
 ## How a capability resolves
 
-A capability key (`lang.node22`) names **what** you need, never a package. The
+A capability key (`lang.node`) names **what** you need, never a package. The
 resolver picks the best supported package for the OS, so the same key can mean
 Homebrew on macOS, an official snap on Linux and winget on Windows.
 
@@ -26,6 +26,9 @@ Homebrew on macOS, an official snap on Linux and winget on Windows.
 | `—` | not available on that OS; the UI greys it out |
 
 Tier: `req` always, `1` starter, `2` standard, `3` full, `4` ai.
+
+`py:latest` and `node:lts` resolve at install time: the newest stable CPython
+supported by the installed `uv`, and the newest Node.js LTS through `fnm`.
 
 The **Check (bash)** and **Check (Windows)** columns are the actual probe
 expressions used by each implementation. They differ because paths and command
@@ -74,9 +77,9 @@ names differ, and are generated from `lib/common.sh` and `devsetup.ps1`.
 | Capability | Name | Tier | macOS | Linux | Windows | Check (bash) | Check (Windows) |
 |---|---|---|---|---|---|---|---|
 | `lang.uv` | uv | req | `brew uv` | `script` | `winget astral-sh.uv` | `cmd:uv` | `cmd:uv` |
-| `lang.python312` | Python 3.12 | req | `uv python 3.12` | `uv python 3.12` | `uv-py` | `py:3.12` | `py:3.12` |
+| `lang.python` | Python (latest) | req | `uv python install` | `uv python install` | `uv python install` | `py:latest` | `py:latest` |
 | `lang.fnm` | fnm | req | `brew fnm` | `script` | `winget Schniz.fnm` | `cmd:fnm` | `cmd:fnm` |
-| `lang.node22` | Node.js 22 LTS | req | `fnm 22` | `fnm 22` | `fnm-node` | `node:22` | `node:22` |
+| `lang.node` | Node.js (latest LTS) | req | `fnm --lts` | `fnm --lts` | `fnm --lts` | `node:lts` | `node:lts` |
 | `lang.java21` | OpenJDK 21 | 2 | `brew openjdk@21` | `apt openjdk-21-jdk` | `winget EclipseAdoptium.Temurin.21.JDK` | `java21` | `java21` |
 | `lang.jenv` | jenv | 2 | `brew jenv` | `git clone` | — | `cmd:jenv` | `na` |
 | `lang.go` | Go | 2 | `brew go` | `snap go` | `winget GoLang.Go` | `cmd:go` | `cmd:go` |

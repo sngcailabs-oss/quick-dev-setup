@@ -362,15 +362,22 @@ platform_post_install() {
 
 # ── Revert plan ─────────────────────────────────────────────────────────────
 platform_revert_command() {
-    local cap="$1" type="$2" pkg="$3"
+    local cap="$1" type="$2" pkg="$3" ver
     case "$type" in
         apt)               printf 'sudo apt-get remove -y %s' "$pkg" ;;
         snap|snap-classic) printf 'sudo snap remove %s' "$pkg" ;;
         brew)              printf 'brew uninstall --formula %s' "$pkg" ;;
         cask)              printf 'brew uninstall --cask %s' "$pkg" ;;
         npm-g)             printf 'npm uninstall -g %s' "$pkg" ;;
-        uv-py)             printf 'uv python uninstall %s' "$pkg" ;;
-        fnm-node)          printf 'fnm uninstall %s' "$pkg" ;;
+        uv-py)
+            if [[ "$pkg" == "latest" ]]; then
+                ver=$(get_state "TAG_${cap}")
+                if [[ -n "$ver" ]]; then printf 'uv python uninstall %s' "$ver"; else printf '# Python was installed by uv; run: uv python uninstall <version>'; fi
+            else
+                printf 'uv python uninstall %s' "$pkg"
+            fi ;;
+        fnm-node)
+            if [[ "$pkg" == "lts" ]]; then printf 'fnm uninstall lts-latest'; else printf 'fnm uninstall %s' "$pkg"; fi ;;
         ollama-model)      printf 'ollama rm %s' "$pkg" ;;
         action)            printf '# action: %s (no package to remove)' "$cap" ;;
         script|script-tag|git-clone|manual|chrome)

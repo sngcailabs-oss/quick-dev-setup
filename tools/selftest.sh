@@ -145,6 +145,19 @@ check "--items excludes other phase-1 tools" "! grep -qE '(brew install|apt-get 
 "$script" --dry-run --yes --items no.such.capability >/dev/null 2>&1
 check "--items rejects an unknown capability" "[ $? -eq 1 ]"
 
+# Latest runtimes are resolved at install time, never hardcoded in the plan.
+reset_state
+"$script" --dry-run --yes --items lang.python >"$sandbox/latest.txt" 2>&1
+check "Python item installs the latest stable with --default" \
+      "grep -q 'uv python install --default' '$sandbox/latest.txt'"
+"$script" --dry-run --yes --items lang.python312 >/dev/null 2>&1
+check "--items still accepts the old python312 key" "[ $? -eq 0 ]"
+"$script" --dry-run --yes --items lang.node >"$sandbox/latest.txt" 2>&1
+check "Node item installs the latest LTS" \
+      "grep -q 'fnm install --lts' '$sandbox/latest.txt'"
+"$script" --dry-run --yes --items lang.node22 >/dev/null 2>&1
+check "--items still accepts the old node22 key" "[ $? -eq 0 ]"
+
 # Phase headings must be present even in --yes mode.
 reset_state
 "$script" --dry-run --yes --preset starter >"$sandbox/heads.txt" 2>&1

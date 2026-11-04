@@ -46,8 +46,8 @@ pretty_res() {
         snap)           printf '`snap %s`' "$pkg" ;;
         snap-classic)   printf '`snap %s --classic`' "$pkg" ;;
         npm-g)          printf '`npm -g %s`' "$pkg" ;;
-        uv-py)          printf '`uv python %s`' "$pkg" ;;
-        fnm-node)       printf '`fnm %s`' "$pkg" ;;
+        uv-py)          if [[ "$pkg" == "latest" ]]; then printf '`uv python install`'; else printf '`uv python %s`' "$pkg"; fi ;;
+        fnm-node)       if [[ "$pkg" == "lts" ]]; then printf '`fnm --lts`'; else printf '`fnm %s`' "$pkg"; fi ;;
         ollama-model)   printf '`ollama %s`' "$pkg" ;;
         script|script-tag) printf '`script`' ;;
         git-clone)      printf '`git clone`' ;;
@@ -65,6 +65,8 @@ pretty_win() {
         IFS=$'\t' read -r _ type pkg <<< "$row"
         case "$type" in
             winget)  printf '`winget %s`' "$pkg" ;;
+            uv-py)   if [[ "$pkg" == "latest" ]]; then printf '`uv python install`'; else printf '`uv python %s`' "$pkg"; fi ;;
+            fnm-node) if [[ "$pkg" == "lts" ]]; then printf '`fnm --lts`'; else printf '`fnm %s`' "$pkg"; fi ;;
             builtin) printf 'built-in' ;;
             script)  printf '`script`' ;;
             manual)  printf 'manual' ;;
@@ -105,7 +107,7 @@ make catalog      # regenerate after changing the catalog
 
 ## How a capability resolves
 
-A capability key (\`lang.node22\`) names **what** you need, never a package. The
+A capability key (\`lang.node\`) names **what** you need, never a package. The
 resolver picks the best supported package for the OS, so the same key can mean
 Homebrew on macOS, an official snap on Linux and winget on Windows.
 
@@ -121,6 +123,9 @@ Homebrew on macOS, an official snap on Linux and winget on Windows.
 | \`—\` | not available on that OS; the UI greys it out |
 
 Tier: \`req\` always, \`1\` starter, \`2\` standard, \`3\` full, \`4\` ai.
+
+\`py:latest\` and \`node:lts\` resolve at install time: the newest stable CPython
+supported by the installed \`uv\`, and the newest Node.js LTS through \`fnm\`.
 
 The **Check (bash)** and **Check (Windows)** columns are the actual probe
 expressions used by each implementation. They differ because paths and command

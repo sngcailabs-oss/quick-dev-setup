@@ -12,7 +12,7 @@
 #      Never fork the catalog per OS. If a tool genuinely does not exist on a
 #      platform, the resolver says "na" and the UI greys it out.
 #
-#   2. Every item is a capability key (lang.node22, not "fnm"). Phases,
+#   2. Every item is a capability key (lang.node, not "fnm"). Phases,
 #      presets, the saved profile and the audit all speak capability keys.
 #      That is what makes a profile portable between macOS, Linux and Windows.
 #
@@ -171,7 +171,7 @@ bootstrap_path() {
 #   tier:  req  = always pre-selected
 #          1    = Starter      2 = Standard     3 = Full       4 = AI
 #   check: cmd:<binary> · pkg: · app:<path> · file:<path> · marker:<path>
-#          node:<major> · py:<version> · model:<name> · gitcfg:<key>
+#          node:<major>|lts · py:<version>|latest · model:<name> · gitcfg:<key>
 #          java21 · never (always available, e.g. an action)
 CAT=()
 add_item() { CAT[${#CAT[@]}]="$1|$2|$3|$4|$5|$6"; }
@@ -208,9 +208,9 @@ load_catalog() {
         add_item "git.gnupg"                   "GnuPG"                 10   "sign commits, encrypt secrets"                   3   "cmd:gpg"
         ;;
     3)  add_item "lang.uv"                     "uv"                    15   "fast Python installs and venvs"                  req "cmd:uv"
-        add_item "lang.python312"              "Python 3.12"           60   "managed by uv, nothing to compile"               req "py:3.12"
+        add_item "lang.python"                 "Python (latest)"       60   "latest stable CPython, managed by uv"            req "py:latest"
         add_item "lang.fnm"                    "fnm"                   5    "fast Node version manager"                       req "cmd:fnm"
-        add_item "lang.node22"                 "Node.js 22 LTS"        70   "current LTS runtime"                             req "node:22"
+        add_item "lang.node"                   "Node.js (latest LTS)"  70   "latest LTS runtime"                              req "node:lts"
         add_item "lang.java21"                 "OpenJDK 21"            300  "current Java LTS"                                2   "java21"
         add_item "lang.jenv"                   "jenv"                  1    "switch Java versions per project"                2   "cmd:jenv"
         add_item "lang.go"                     "Go"                    200  "Go toolchain"                                    2   "cmd:go"
@@ -352,9 +352,9 @@ resolve_macos() {
         git.precommit)                  printf 'brew|pre-commit|' ;;
         git.gnupg)                      printf 'brew|gnupg|' ;;
         lang.uv)                        printf 'brew|uv|' ;;
-        lang.python312)                 printf 'uv-py|3.12|' ;;
+        lang.python)                    printf 'uv-py|latest|' ;;
         lang.fnm)                       printf 'brew|fnm|' ;;
-        lang.node22)                    printf 'fnm-node|22|' ;;
+        lang.node)                      printf 'fnm-node|lts|' ;;
         lang.java21)                    printf 'brew|openjdk@21|' ;;
         lang.jenv)                      printf 'brew|jenv|' ;;
         lang.go)                        printf 'brew|go|' ;;
@@ -443,9 +443,9 @@ resolve_linux() {
         git.precommit)                  printf 'apt|pre-commit|' ;;
         git.gnupg)                      printf 'apt|gnupg|' ;;
         lang.uv)                        printf 'script|https://astral.sh/uv/install.sh|' ;;
-        lang.python312)                 printf 'uv-py|3.12|' ;;
+        lang.python)                    printf 'uv-py|latest|' ;;
         lang.fnm)                       printf 'script|https://fnm.vercel.app/install|--skip-shell' ;;
-        lang.node22)                    printf 'fnm-node|22|' ;;
+        lang.node)                      printf 'fnm-node|lts|' ;;
         lang.java21)                    printf 'apt|openjdk-21-jdk|' ;;
         lang.jenv)                      printf 'git-clone|https://github.com/jenv/jenv.git|'"$HOME/.jenv" ;;
         lang.go)                        printf 'snap|go|--classic' ;;
@@ -538,6 +538,56 @@ java_major() {
     java -version 2>&1 | head -n 1 | sed 's/.*version "\([0-9]*\).*/\1/' | tr -d '\n'
 }
 
+# ── Latest-version resolution ───────────────────────────────────────────────
+# `uv python list` includes the versions bundled with the installed uv, so this
+# needs no network. There is deliberately no hardcoded fallback: without uv we
+# cannot know what "latest" means, and guessing an old version is worse than
+# failing with a clear message.
+latest_python_version() {
+    has_cmd uv || return 0
+    uv python list 2>/dev/null \
+        | sed -nE 's/^[[:space:]]*cpython-([0-9]+\.[0-9]+)\.[0-9]+-.*/\1/p' \
+        | sort -t. -k1,1n -k2,2n \
+        | tail -n 1
+}
+
+# True only for a uv-managed interpreter, so a system Python with the same
+# major.minor does not make devsetup skip the install.
+uv_python_installed() {
+    local ver="$1"
+    [[ -n "$ver" ]] || return 1
+    has_cmd uv || return 1
+    uv python list --only-installed --managed-python 2>/dev/null \
+        | grep -q "cpython-${ver}\\."
+}
+
+# The newest interpreter is only useful if `python3` actually points at it.
+# Do not execute python3 here: on a fresh macOS it can open the Command Line
+# Tools installer dialog. Compare the shim's location instead.
+uv_python_default_ok() {
+    local ver="$1" bindir py
+    uv_python_installed "$ver" || return 1
+    bindir=$(uv python dir --bin 2>/dev/null) || return 1
+    py=$(command -v python3 2>/dev/null) || return 1
+    [[ "$(cd "$(dirname "$py")" 2>/dev/null && pwd -P)" == "$(cd "$bindir" 2>/dev/null && pwd -P)" ]] || return 1
+    if [[ -L "$py" ]]; then
+        case "$(readlink "$py")" in
+            *"$ver"*) return 0 ;;
+            *)        return 1 ;;
+        esac
+    fi
+    return 0
+}
+
+# Profiles written before capability keys stopped naming a version still work.
+canonical_capability() {
+    case "$1" in
+        lang.python312) printf 'lang.python' ;;
+        lang.node22)    printf 'lang.node' ;;
+        *)              printf '%s' "$1" ;;
+    esac
+}
+
 # Package-manager queries and privilege escalation are implemented per
 # platform; these thin wrappers keep the shared code readable.
 pkg_installed() { platform_pkg_installed "$@"; }
@@ -580,8 +630,22 @@ check_item() {
             done
             return 1
             ;;
-        node)   has_cmd fnm && fnm list 2>/dev/null | grep -q "v${arg}" ;;
-        py)     has_cmd uv && uv python list 2>/dev/null | grep -q "$arg" ;;
+        node)
+            if [[ "$arg" == "lts" ]]; then
+                has_cmd fnm && fnm list 2>/dev/null | grep -q 'lts-latest'
+            else
+                has_cmd fnm && fnm list 2>/dev/null | grep -q "v${arg}"
+            fi
+            ;;
+        py)
+            if [[ "$arg" == "latest" ]]; then
+                local want
+                want=$(latest_python_version)
+                uv_python_default_ok "$want"
+            else
+                has_cmd uv && uv python list 2>/dev/null | grep -q "$arg"
+            fi
+            ;;
         model)  has_cmd ollama && ollama list 2>/dev/null | grep -q "$arg" ;;
         gitcfg)
             platform_git_ok || return 1
@@ -691,26 +755,59 @@ install_npm_g() {
 }
 
 install_uv_py() {
-    local ver="$1"
-    if has_cmd uv && uv python list 2>/dev/null | grep -q "$ver"; then
-        log_info "Python $ver already available"
+    local ver="$1" cap="${2:-}"
+    if [[ "$ver" == "latest" ]]; then ver=$(latest_python_version); fi
+    if [[ -z "$ver" ]]; then
+        if [[ "$DRY_RUN" == "1" ]]; then
+            info "[dry-run] uv python install --default (latest stable; resolved after uv is installed)"
+            return 0
+        fi
+        log_error "could not resolve the latest Python version; install uv first (lang.uv)"
+        error "Python needs uv to resolve the latest stable version. Add lang.uv to --items or run Phase 3."
+        return 1
+    fi
+    if uv_python_default_ok "$ver"; then
+        log_info "Python $ver already installed and on PATH"
+        if [[ -n "$cap" && "$DRY_RUN" != "1" ]]; then set_state "TAG_${cap}" "$ver"; fi
         return 0
     fi
-    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] uv python install $ver"; return 0; fi
-    if ! has_cmd uv; then log_warn "uv not on PATH — install uv first"; return 1; fi
+    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] uv python install --default $ver"; return 0; fi
+    if ! has_cmd uv; then log_warn "uv not on PATH — install uv first"; warn "uv is not on PATH; install lang.uv first."; return 1; fi
     info "Installing Python $ver via uv (no compiling)..."
-    if uv python install "$ver"; then log_success "Python $ver installed"; return 0; fi
+    if uv python install --default "$ver"; then
+        if [[ -n "$cap" ]]; then set_state "TAG_${cap}" "$ver"; fi
+        log_success "Python $ver installed (python3 and python point to it)"
+        return 0
+    fi
     log_error "uv python install $ver failed"
     return 1
 }
 
 install_fnm_node() {
-    local ver="$1"
+    local ver="$1" cap="${2:-}"
+    if [[ "$ver" == "lts" ]]; then
+        if has_cmd fnm && fnm list 2>/dev/null | grep -q 'lts-latest'; then
+            log_info "Node.js latest LTS already installed"; return 0
+        fi
+        if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] fnm install --lts && fnm default lts-latest"; return 0; fi
+        if ! has_cmd fnm; then log_warn "fnm not on PATH — install fnm first"; warn "fnm is not on PATH; install lang.fnm first."; return 1; fi
+        info "Installing Node.js latest LTS..."
+        if fnm install --lts; then
+            fnm default lts-latest >/dev/null 2>&1 || true
+            # Make npm/npx usable immediately, not just after a new shell.
+            eval "$(fnm env 2>/dev/null)" || true
+            if [[ -n "$cap" ]]; then set_state "TAG_${cap}" "lts"; fi
+            log_success "Node.js latest LTS installed"
+            return 0
+        fi
+        log_error "fnm install --lts failed"
+        return 1
+    fi
     if has_cmd fnm && fnm list 2>/dev/null | grep -q "v${ver}"; then
         log_info "Node.js $ver already installed"; return 0
     fi
     if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] fnm install $ver"; return 0; fi
-    if ! has_cmd fnm; then log_warn "fnm not on PATH — install fnm first"; return 1; fi
+    if ! has_cmd fnm; then log_warn "fnm not on PATH — install fnm first"; warn "fnm is not on PATH; install lang.fnm first."; return 1; fi
     info "Installing Node.js $ver..."
     if fnm install "$ver"; then
         fnm default "$ver" >/dev/null 2>&1 || true
@@ -1059,8 +1156,8 @@ install_capability() {
         script-tag)     install_script_tag "$pkg" "$name" "$extra" "$cap" ;;
         git-clone)      install_git_clone "$pkg" "$name" "$extra" ;;
         npm-g)          install_npm_g "$pkg" "$name" ;;
-        uv-py)          install_uv_py "$pkg" ;;
-        fnm-node)       install_fnm_node "$pkg" ;;
+        uv-py)          install_uv_py "$pkg" "$cap" ;;
+        fnm-node)       install_fnm_node "$pkg" "$cap" ;;
         ollama-model)   install_ollama_model "$pkg" ;;
         chrome)         install_chrome "$pkg" ;;
         manual)         install_manual "$name" "$pkg" ;;
@@ -1099,10 +1196,14 @@ cmd_revert_plan() {
                     if ! has_cmd npm || ! npm ls -g --depth=0 "$pkg" >/dev/null 2>&1; then continue; fi
                     ;;
                 uv-py)
-                    if ! has_cmd uv || ! uv python list 2>/dev/null | grep -q "$pkg"; then continue; fi
+                    if [[ "$pkg" == "latest" ]]; then
+                        if ! has_cmd uv || ! uv python list --only-installed --managed-python 2>/dev/null | grep -q 'cpython-'; then continue; fi
+                    elif ! has_cmd uv || ! uv python list 2>/dev/null | grep -q "$pkg"; then continue; fi
                     ;;
                 fnm-node)
-                    if ! has_cmd fnm || ! fnm list 2>/dev/null | grep -q "v${pkg}"; then continue; fi
+                    if [[ "$pkg" == "lts" ]]; then
+                        if ! has_cmd fnm || ! fnm list 2>/dev/null | grep -q 'lts-latest'; then continue; fi
+                    elif ! has_cmd fnm || ! fnm list 2>/dev/null | grep -q "v${pkg}"; then continue; fi
                     ;;
                 ollama-model)
                     if ! has_cmd ollama || ! ollama list 2>/dev/null | grep -q "$pkg"; then continue; fi
@@ -1137,6 +1238,7 @@ validate_item_filter() {
     local list="$1" tok cap found p
     list="${list//,/ }"
     for tok in $list; do
+        tok=$(canonical_capability "$tok")
         found=0
         for p in $(seq 1 10); do
             load_catalog "$p"
@@ -1585,6 +1687,12 @@ update_state_of() {
             stored=$(get_state "TAG_${cap}")
             latest=$(latest_github_tag "$pkg")
             if [[ -n "$latest" ]] && [[ "$latest" != "$stored" ]]; then printf '1'; else printf '2'; fi ;;
+        uv-py)
+            if [[ "$pkg" == "latest" ]]; then
+                if uv_python_installed "$(latest_python_version)"; then printf '0'; else printf '1'; fi
+            else
+                printf '2'
+            fi ;;
         script)            printf '2' ;;
         *)                 printf '2' ;;   # no cheap way to ask, so do not guess
     esac
@@ -1677,17 +1785,38 @@ upd_npm() {
 }
 
 upd_uv_py() {
-    local ver="$1"
-    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] uv python upgrade $ver"; return 0; fi
+    local ver="$1" cap="${2:-}"
+    if [[ "$ver" == "latest" ]]; then ver=$(latest_python_version); fi
+    if [[ -z "$ver" ]]; then
+        if [[ "$DRY_RUN" == "1" ]]; then
+            info "[dry-run] uv python install --default (latest stable; resolved after uv is installed)"
+            return 0
+        fi
+        log_error "could not resolve the latest Python version"
+        error "Python needs uv to resolve the latest stable version."
+        return 1
+    fi
+    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] uv python install --default $ver"; return 0; fi
     info "Updating Python $ver..."
-    if uv python upgrade "$ver" >/dev/null 2>&1 || uv python install "$ver" >/dev/null 2>&1; then
+    if uv python install --default "$ver" >/dev/null 2>&1 || uv python upgrade "$ver" >/dev/null 2>&1; then
+        if [[ -n "$cap" ]]; then set_state "TAG_${cap}" "$ver"; fi
         log_success "Python $ver updated"; return 0
     fi
     log_error "could not update Python $ver"; return 1
 }
 
 upd_fnm_node() {
-    local ver="$1"
+    local ver="$1" cap="${2:-}"
+    if [[ "$ver" == "lts" ]]; then
+        if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] fnm install --lts && fnm default lts-latest"; return 0; fi
+        info "Updating Node.js latest LTS..."
+        if fnm install --lts >/dev/null 2>&1; then
+            fnm default lts-latest >/dev/null 2>&1 || true
+            if [[ -n "$cap" ]]; then set_state "TAG_${cap}" "lts"; fi
+            log_success "Node.js latest LTS updated"; return 0
+        fi
+        log_error "could not update Node.js latest LTS"; return 1
+    fi
     if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] fnm install $ver"; return 0; fi
     info "Updating Node.js $ver..."
     if fnm install "$ver" >/dev/null 2>&1; then
@@ -1719,8 +1848,8 @@ update_capability() {
         apt)               upd_apt "$pkg" "$name" ;;
         snap|snap-classic) upd_snap "$pkg" "$name" ;;
         npm-g)             upd_npm "$pkg" "$name" ;;
-        uv-py)             upd_uv_py "$pkg" ;;
-        fnm-node)          upd_fnm_node "$pkg" ;;
+        uv-py)             upd_uv_py "$pkg" "$cap" ;;
+        fnm-node)          upd_fnm_node "$pkg" "$cap" ;;
         ollama-model)      upd_model "$pkg" ;;
         chrome)            upd_chrome ;;
         script)            install_script "$pkg" "$name" "$extra" ;;
@@ -2075,6 +2204,7 @@ cmd_import() {
         esac
         cap="${line%%	*}"
         val="${line##*	}"
+        cap=$(canonical_capability "$cap")
         if [[ -n "$cap" ]]; then
             OVERRIDES="${OVERRIDES}|${cap}=${val}|"
             count=$(( count + 1 ))
@@ -2117,16 +2247,16 @@ cmd_project() {
     file="$dir/package.json"
     if [[ -f "$file" ]]; then
         step "Node project detected (package.json)"
-        need="${need}lang.node22 "
+        need="${need}lang.node "
         if grep -q '"pnpm"' "$file" 2>/dev/null; then need="${need}js.pnpm "; fi
         if grep -q '"typescript"' "$file" 2>/dev/null; then need="${need}js.typescript "; fi
     fi
     file="$dir/pyproject.toml"
     if [[ -f "$file" ]]; then
         step "Python project detected (pyproject.toml)"
-        need="${need}lang.uv lang.python312 "
+        need="${need}lang.uv lang.python "
     fi
-    [[ -f "$dir/.python-version" ]] && { step "Python version pinned"; need="${need}lang.python312 "; }
+    [[ -f "$dir/.python-version" ]] && { step "Python version pinned"; need="${need}lang.python "; }
     if [[ -f "$dir/docker-compose.yml" ]] || [[ -f "$dir/compose.yaml" ]]; then
         step "Docker Compose file found"
         need="${need}ops.orbstack "
@@ -2575,7 +2705,10 @@ main() {
     # A capability filter is validated before any phase runs, so a typo fails
     # immediately instead of silently selecting nothing.
     if [[ "$ITEM_FILTER_GIVEN" == "1" ]]; then
-        ITEM_FILTER=$(printf '%s' "$items_arg" | tr ',' ' ')
+        ITEM_FILTER=""
+        for _token in $(printf '%s' "$items_arg" | tr ',' ' '); do
+            ITEM_FILTER="${ITEM_FILTER} $(canonical_capability "$_token")"
+        done
         if ! validate_item_filter "$items_arg"; then exit 1; fi
     fi
 

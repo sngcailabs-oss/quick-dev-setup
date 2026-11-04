@@ -177,8 +177,8 @@ $prof = Join-Path $sandbox 'profile.tsv'
 Set-Content -Path $prof -Value @('capability`tselected', "lang.node22`t1", "llm.qwen`t0") -Encoding UTF8
 $Script:Overrides = @{}
 Invoke-ImportProfile $prof | Out-Null
-Check 'import records an override' ($Script:Overrides.ContainsKey('lang.node22'))
-Check 'import preserves the value' ($Script:Overrides['lang.node22'] -eq 1)
+Check 'import migrates old capability keys' ($Script:Overrides.ContainsKey('lang.node'))
+Check 'import preserves the migrated value' ($Script:Overrides['lang.node'] -eq 1)
 Check 'import records an opt-out' ($Script:Overrides['llm.qwen'] -eq 0)
 
 # ── catalog integrity ───────────────────────────────────────────────────────

@@ -8,7 +8,7 @@
 #
 #  DESIGN CONTRACT - identical to devsetup.sh:
 #   1. One catalog describes WHAT. One map describes HOW, for Windows.
-#   2. Every item is a capability key (lang.node22), never a package name.
+#   2. Every item is a capability key (lang.node), never a package name.
 #      That is what makes a profile written on macOS readable here.
 #   3. Everything is idempotent: if the check passes, the item shows [ok].
 #   4. Nothing is destroyed. The PowerShell profile is edited only inside
@@ -225,9 +225,9 @@ function Get-Catalog {
         }
         3 {
             Add-Item 'lang.uv'           'uv'               15   'fast Python installs and venvs'             'req' 'cmd:uv'
-            Add-Item 'lang.python312'    'Python 3.12'      60   'managed by uv, nothing to compile'          'req' 'py:3.12'
+            Add-Item 'lang.python'       'Python (latest)'  60   'latest stable CPython, managed by uv'       'req' 'py:latest'
             Add-Item 'lang.fnm'          'fnm'              5    'fast Node version manager'                  'req' 'cmd:fnm'
-            Add-Item 'lang.node22'       'Node.js 22 LTS'   70   'current LTS runtime'                        'req' 'node:22'
+            Add-Item 'lang.node'         'Node.js (latest LTS)' 70 'latest LTS runtime'                       'req' 'node:lts'
             Add-Item 'lang.java21'       'OpenJDK 21'       300  'current Java LTS'                           2    'java21'
             Add-Item 'lang.jenv'         'jenv'             1    'not needed: JAVA_HOME does this on Windows' 2    'na'
             Add-Item 'lang.go'           'Go'               200  'Go toolchain'                               2    'cmd:go'
@@ -328,9 +328,9 @@ $Script:WinMap = @{
     'git.precommit'             = @('uv-tool','pre-commit')
     'git.gnupg'                 = @('winget','GnuPG.GnuPG')
     'lang.uv'                   = @('winget','astral-sh.uv')
-    'lang.python312'            = @('uv-py','3.12')
+    'lang.python'               = @('uv-py','latest')
     'lang.fnm'                  = @('winget','Schniz.fnm')
-    'lang.node22'               = @('fnm-node','22')
+    'lang.node'                 = @('fnm-node','lts')
     'lang.java21'               = @('winget','EclipseAdoptium.Temurin.21.JDK')
     'lang.go'                   = @('winget','GoLang.Go')
     'lang.bun'                  = @('winget','Oven-sh.Bun')
@@ -388,17 +388,19 @@ function Resolve-Capability {
 # tool installed in phase 1 shows as missing in phase 2, and the next
 # installer cannot find it. Merge the registry values back into this process.
 function Update-SessionPath {
-    $parts = @()
-    $parts += ($env:Path -split ';')
-    $parts += ([Environment]::GetEnvironmentVariable('Path','Machine') -split ';')
-    $parts += ([Environment]::GetEnvironmentVariable('Path','User') -split ';')
-    $parts += @(
+    # Put the tools devsetup installs first. Otherwise the Microsoft Store
+    # python.exe alias can win over uv's --default shim, and `python -V` keeps
+    # reporting the old interpreter.
+    $parts = @(
         (Join-Path $env:APPDATA 'npm'),
         (Join-Path $env:USERPROFILE '.local\bin'),
         (Join-Path $env:USERPROFILE '.cargo\bin'),
         (Join-Path $env:USERPROFILE '.bun\bin'),
         (Join-Path $env:USERPROFILE 'go\bin')
     )
+    $parts += ($env:Path -split ';')
+    $parts += ([Environment]::GetEnvironmentVariable('Path','Machine') -split ';')
+    $parts += ([Environment]::GetEnvironmentVariable('Path','User') -split ';')
     $env:Path = (($parts | Where-Object { $_ } | Select-Object -Unique) -join ';')
 }
 
@@ -445,6 +447,52 @@ function Get-JavaMajor {
     return ''
 }
 
+# `uv python list` includes the versions bundled with the installed uv, so this
+# needs no network.
+function Get-LatestPythonVersion {
+    # No hardcoded fallback: without uv we cannot know what "latest" means,
+    # and guessing an old version is worse than failing with a clear message.
+    if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { return $null }
+    $versions = @()
+    foreach ($line in (& uv python list 2>$null)) {
+        if ("$line" -match '^\s*cpython-(\d+\.\d+)\.\d+-') { $versions += $Matches[1] }
+    }
+    if ($versions.Count -eq 0) { return $null }
+    return ($versions | Sort-Object { [version]$_ } -Descending | Select-Object -First 1)
+}
+
+function Test-UvPythonInstalled {
+    param($Ver)
+    if (-not $Ver) { return $false }
+    if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { return $false }
+    $list = & uv python list --only-installed --managed-python 2>$null
+    return [bool]($list | Select-String -Pattern ("cpython-{0}\." -f [regex]::Escape($Ver)) -Quiet)
+}
+
+# The newest interpreter is only useful if `python` actually points at it.
+# Compare the shim's location instead of running it, so the Windows Store alias
+# or a missing interpreter cannot open a prompt during an audit.
+function Test-UvPythonDefault {
+    param($Ver)
+    if (-not $Ver) { return $false }
+    if (-not (Test-UvPythonInstalled $Ver)) { return $false }
+    $py = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $py) { return $false }
+    $bin = (& uv python dir --bin 2>$null | Select-Object -First 1)
+    if (-not $bin) { return $false }
+    return ($py.Source -ieq (Join-Path $bin 'python.exe'))
+}
+
+# Profiles written before capability keys stopped naming a version still work.
+function ConvertTo-CanonicalCapability {
+    param($Cap)
+    switch ($Cap) {
+        'lang.python312' { return 'lang.python' }
+        'lang.node22'    { return 'lang.node' }
+        default          { return $Cap }
+    }
+}
+
 function Test-Check {
     param($Check, $Type, $Pkg)
     $kind = $Check
@@ -478,10 +526,16 @@ function Test-Check {
         'node'   {
             if (-not (Get-Command fnm -ErrorAction SilentlyContinue)) { return $false }
             $list = & fnm list 2>$null
+            if ($arg -eq 'lts') { return [bool]($list | Select-String -Pattern 'lts-latest' -Quiet) }
             return [bool]($list | Select-String -Pattern "v$arg" -Quiet)
         }
         'py'     {
             if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { return $false }
+            if ($arg -eq 'latest') {
+                $want = Get-LatestPythonVersion
+                if (-not $want) { return $false }
+                return (Test-UvPythonDefault $want)
+            }
             $list = & uv python list 2>$null
             return [bool]($list | Select-String -Pattern ([regex]::Escape($arg)) -Quiet)
         }
@@ -521,6 +575,7 @@ function Test-ItemFilter {
         foreach ($it in $Script:Cat) { $known[$it.Capability] = $true }
     }
     foreach ($tok in ($List -split '[,\s]+' | Where-Object { $_ })) {
+        $tok = ConvertTo-CanonicalCapability $tok
         if (-not $known.ContainsKey($tok)) {
             Fail "Unknown capability in -Items: $tok"
             Step 'Run devsetup.ps1 -Audit to see the capability names.'
@@ -596,23 +651,57 @@ function Install-UvTool {
 }
 
 function Install-UvPython {
-    param($Ver)
-    if ($Script:DryRun) { Info "[dry-run] uv python install $Ver"; return $true }
+    param($Ver, $Cap)
+    if ($Ver -eq 'latest') { $Ver = Get-LatestPythonVersion }
+    if (-not $Ver) {
+        if ($Script:DryRun) {
+            Info '[dry-run] uv python install --default (latest stable; resolved after uv is installed)'
+            return $true
+        }
+        Fail 'could not resolve the latest Python version; install uv first (lang.uv)'
+        return $false
+    }
+    if ($Script:DryRun) { Info "[dry-run] uv python install --default $Ver"; return $true }
     Update-SessionPath
-    if ((Get-Command uv -ErrorAction SilentlyContinue) -and ((& uv python list 2>$null) | Select-String -Pattern $Ver -Quiet)) {
-        Info "Python $Ver already available"
+    if (Test-UvPythonDefault $Ver) {
+        Info "Python $Ver already installed and on PATH"
+        if ($Cap) { $Script:State["TAG_$Cap"] = $Ver; Save-State }
         return $true
     }
     if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { Warn 'uv missing'; return $false }
     Info "Installing Python $Ver via uv (no compiling)..."
-    & uv python install $Ver | Out-Null
-    if ($LASTEXITCODE -eq 0) { Success "Python $Ver installed"; return $true }
+    & uv python install --default $Ver | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        if ($Cap) { $Script:State["TAG_$Cap"] = $Ver; Save-State }
+        Success "Python $Ver installed (python3 and python point to it)"
+        return $true
+    }
     Fail "uv could not install Python $Ver"
     return $false
 }
 
 function Install-FnmNode {
-    param($Ver)
+    param($Ver, $Cap)
+    if ($Ver -eq 'lts') {
+        if ($Script:DryRun) { Info '[dry-run] fnm install --lts && fnm default lts-latest'; return $true }
+        Update-SessionPath
+        if ((Get-Command fnm -ErrorAction SilentlyContinue) -and ((& fnm list 2>$null) | Select-String -Pattern 'lts-latest' -Quiet)) {
+            Info 'Node.js latest LTS already installed'
+            return $true
+        }
+        if (-not (Get-Command fnm -ErrorAction SilentlyContinue)) { Warn 'fnm missing'; return $false }
+        Info 'Installing Node.js latest LTS...'
+        & fnm install --lts | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            & fnm default lts-latest | Out-Null
+            Enable-NodeEnv
+            if ($Cap) { $Script:State["TAG_$Cap"] = 'lts'; Save-State }
+            Success 'Node.js latest LTS installed'
+            return $true
+        }
+        Fail 'fnm could not install Node.js latest LTS'
+        return $false
+    }
     if ($Script:DryRun) { Info "[dry-run] fnm install $Ver"; return $true }
     Update-SessionPath
     if ((Get-Command fnm -ErrorAction SilentlyContinue) -and ((& fnm list 2>$null) | Select-String -Pattern "v$Ver" -Quiet)) {
@@ -956,8 +1045,8 @@ function Install-Capability {
         'winget'        { return (Install-Winget $pkg $name) }
         'npm-g'         { return (Install-NpmGlobal $pkg $name) }
         'uv-tool'       { return (Install-UvTool $pkg $name) }
-        'uv-py'         { return (Install-UvPython $pkg) }
-        'fnm-node'      { return (Install-FnmNode $pkg) }
+        'uv-py'         { return (Install-UvPython $pkg $cap) }
+        'fnm-node'      { return (Install-FnmNode $pkg $cap) }
         'ollama-model'  { return (Install-OllamaModel $pkg) }
         'manual'        { return (Install-Manual $name $pkg) }
         'action'        { return (Invoke-Action $pkg) }
@@ -1046,11 +1135,27 @@ function Update-Capability {
             Fail "could not update $($item.Name)"; return $false
         }
         'uv-py' {
-            & uv python upgrade $item.Pkg | Out-Null
-            if ($LASTEXITCODE -eq 0) { Success "Python $($item.Pkg) updated"; return $true }
-            Fail "could not update Python $($item.Pkg)"; return $false
+            $ver = if ($item.Pkg -eq 'latest') { Get-LatestPythonVersion } else { $item.Pkg }
+            if (-not $ver) { Fail 'could not resolve the latest Python version'; return $false }
+            & uv python install --default $ver | Out-Null
+            if ($LASTEXITCODE -eq 0) {
+                $Script:State["TAG_$($item.Capability)"] = $ver
+                Save-State
+                Success "Python $ver updated"
+                return $true
+            }
+            Fail "could not update Python $ver"; return $false
         }
         'fnm-node' {
+            if ($item.Pkg -eq 'lts') {
+                & fnm install --lts | Out-Null
+                if ($LASTEXITCODE -eq 0) {
+                    & fnm default lts-latest | Out-Null
+                    Success 'Node.js latest LTS updated'
+                    return $true
+                }
+                Fail 'could not update Node.js latest LTS'; return $false
+            }
             & fnm install $item.Pkg | Out-Null
             if ($LASTEXITCODE -eq 0) { Success "Node.js $($item.Pkg) updated"; return $true }
             Fail "could not update Node.js $($item.Pkg)"; return $false
@@ -1644,7 +1749,8 @@ function Invoke-ImportProfile {
         if ($line -match '^capability') { continue }
         if ($line -match '^#') { continue }
         if ($line -match '^([^\t]+)\t([01])$') {
-            $Script:Overrides[$Matches[1]] = [int]$Matches[2]
+            $cap = ConvertTo-CanonicalCapability $Matches[1]
+            $Script:Overrides[$cap] = [int]$Matches[2]
             $count++
         }
     }
@@ -1667,18 +1773,18 @@ function Invoke-ProjectCheck {
     if (Test-Path $nvmrc) {
         $pinned = (Get-Content $nvmrc -ErrorAction SilentlyContinue | Select-Object -First 1).Trim()
         Step "Node pinned to $pinned by .nvmrc"
-        $need += 'lang.node22'
+        $need += 'lang.node'
     }
     $pkgFile = Join-Path $Dir 'package.json'
     if (Test-Path $pkgFile) {
         Step 'Node project detected (package.json)'
-        $need += 'lang.node22'
+        $need += 'lang.node'
         $pkgText = Get-Content $pkgFile -Raw -ErrorAction SilentlyContinue
         if ($pkgText -match '"pnpm"') { $need += 'js.pnpm' }
         if ($pkgText -match '"typescript"') { $need += 'js.typescript' }
     }
-    if (Test-Path (Join-Path $Dir 'pyproject.toml')) { Step 'Python project detected (pyproject.toml)'; $need += @('lang.uv','lang.python312') }
-    if (Test-Path (Join-Path $Dir '.python-version')) { Step 'Python version pinned'; $need += 'lang.python312' }
+    if (Test-Path (Join-Path $Dir 'pyproject.toml')) { Step 'Python project detected (pyproject.toml)'; $need += @('lang.uv','lang.python') }
+    if (Test-Path (Join-Path $Dir '.python-version')) { Step 'Python version pinned'; $need += 'lang.python' }
     if (Test-Path (Join-Path $Dir 'Dockerfile')) { Step 'Dockerfile found'; $need += 'ops.docker' }
     if ((Test-Path (Join-Path $Dir 'docker-compose.yml')) -or (Test-Path (Join-Path $Dir 'compose.yaml'))) { Step 'Docker Compose file found'; $need += 'ops.docker' }
     if (Test-Path (Join-Path $Dir '.git')) { Step 'Git repository'; $need += @('git.core','git.gh') }
@@ -1912,7 +2018,7 @@ if ($Help)    { Show-Help; exit 0 }
 
 if ($Items) {
     if (-not (Test-ItemFilter $Items)) { exit 1 }
-    $Script:ItemFilter = @($Items -split '[,\s]+' | Where-Object { $_ })
+    $Script:ItemFilter = @($Items -split '[,\s]+' | Where-Object { $_ } | ForEach-Object { ConvertTo-CanonicalCapability $_ })
     $Script:ItemFilterGiven = $true
 }
 if ($Audit)   { Invoke-Audit; exit 0 }

@@ -206,7 +206,7 @@ tools/gen-catalog.sh    regenerates docs/catalog.md
 ```
 
 The catalog of what to install is shared as OS-neutral capability keys
-(`lang.node22`), with a per-OS resolver deciding how. That is what keeps the
+(`lang.node`), with a per-OS resolver deciding how. That is what keeps the
 platforms from drifting and what makes an exported profile portable. The
 platform files contain only the parts that genuinely differ; every screen,
 phase and state key is shared.

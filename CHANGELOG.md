@@ -16,6 +16,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - The generated catalog now documents the real Windows check expression next to
   the bash one.
 
+### Changed
+
+- Python and Node.js now install the newest supported runtime instead of a
+  hardcoded version: `py:latest` resolves the latest stable CPython through
+  `uv` and installs it with `--default`; `node:lts` resolves the latest Node.js
+  LTS through `fnm`. Capability keys are now `lang.python` and `lang.node`;
+  old profile keys (`lang.python312`, `lang.node22`) are migrated on import.
+
 ### Fixed
 
 - Windows dry runs no longer fail on prerequisites that belong to the plan
