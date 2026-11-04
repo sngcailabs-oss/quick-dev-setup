@@ -11,6 +11,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - `-Items` parity for `devsetup.ps1`, plus a read-only `-DryRun -Export` and an
   explicit `-Phase 0` path.
+- Every real run now records how it ended and the log file's name and full path
+  when setup completes, the user quits, an item fails, or the run is interrupted,
+  and prints both paths at the end. Log filenames include the process id so
+  back-to-back runs do not share one file.
 - Windows checks can now combine a PATH command and a GUI install path with
   `any:cmd:foo|app:C:\...`.
 - The generated catalog now documents the real Windows check expression next to
@@ -60,6 +64,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - An empty Phase 11 is shown as `EMPTY` instead of `PENDING`, so a finished
   setup no longer looks incomplete.
 - Quitting a dry-run now says nothing was saved instead of “Progress saved”.
+- Update cancel/quit paths and add/self-update runs now record a specific
+  outcome instead of falling back to a generic “complete”.
 - `--phase 0` is accepted again on Linux/macOS and runs the preflight.
 - `lang.jenv` no longer clones into a hard-coded author home; it uses
   `~/.jenv`.
@@ -99,12 +105,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `devsetup.ps1` on Windows 11 (10.0.26300) with Windows PowerShell 5.1:
   every option, all five presets, and a real `winget` install/removal of
   `ripgrep` + `fd`.
-- `tools/selftest.sh`: 79 assertions on WSL Ubuntu 26.04; real `apt` install and
+- `tools/selftest.sh`: 87 assertions on WSL Ubuntu 26.04; real `apt` install and
   removal of `tree` + `fzf`, `tree` + `ripgrep`, and `jq` itself.
-- `tools/selftest.sh` on macOS 27 arm64: 72 passed, 0 failed, 6 skipped, plus a
+- `tools/selftest.sh` on macOS 27 arm64: 79 passed, 0 failed, 6 skipped, plus a
   real Homebrew install/removal of `tree` and the first-time/existing-user
   screens.
-- `tools/selftest.ps1`: 36 assertions on the same Windows machine, plus real
+- `tools/selftest.ps1`: 45 assertions on the same Windows machine, plus real
   `winget` install/removal of `ripgrep` + `fd`, `bat` + `eza`, and `jqlang.jq`.
 
 ## [1.0.0] - 2026-11-03

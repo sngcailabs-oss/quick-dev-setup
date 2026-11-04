@@ -207,6 +207,32 @@ else
     skp "ensure_jq success path (Linux only)"
 fi
 
+# Quit/completion must write the log's name and full path into the log file.
+(
+    export DEVSETUP_SOURCE_ONLY=1
+    # shellcheck source=../lib/common.sh
+    source "$root/lib/common.sh"
+    LOG_FILE="$sandbox/run-end.log"
+    : > "$LOG_FILE"
+    log_run_end "test complete"
+) >"$sandbox/run-end.out" 2>&1
+check "run end logs the log file name" "grep -q 'log file: run-end.log' '$sandbox/run-end.log'"
+check "run end logs the full log path" "grep -qF 'log path: $sandbox/run-end.log' '$sandbox/run-end.log'"
+check "run end prints the log name and path" "grep -q 'Log file: run-end.log' '$sandbox/run-end.out' && grep -qF 'Log path: $sandbox/run-end.log' '$sandbox/run-end.out'"
+
+# A hard failure must still record the outcome and the log path.
+rm -rf "$sandbox/fail-home" "$sandbox/fail-state"
+mkdir -p "$sandbox/fail-home" "$sandbox/fail-state"
+printf 'PHASE_0=DONE\n' > "$sandbox/fail-state/state"
+HOME="$sandbox/fail-home" DEVSETUP_STATE_DIR="$sandbox/fail-state" \
+    DEVSETUP_SKIP_JQ_INSTALL=1 "$script" --items no.such.capability --yes \
+    >"$sandbox/fail.out" 2>&1
+check "failed run exits nonzero" "[ $? -ne 0 ]"
+fail_log=$(ls "$sandbox/fail-state"/setup-*.log 2>/dev/null | head -n 1)
+check "failed run writes a log" "[ -n '$fail_log' ]"
+check "failed run records failure" "grep -q 'run ended: failed' '$fail_log'"
+check "failed run records the log path" "grep -qF 'log path: $fail_log' '$fail_log'"
+
 # A dry-run export must print the target but write nothing.
 rm -f "$sandbox/dry-prof.tsv"
 "$script" --dry-run --export "$sandbox/dry-prof.tsv" >/dev/null 2>&1
@@ -467,6 +493,8 @@ else
         rc=$?
         check "failing install exits 1 (rc=$rc)" "[ $rc -eq 1 ]"
         check "failed phase recorded as FAILED" "grep -q '^PHASE_1=FAILED' '$STATEF'"
+        fail_log=$(ls -t "$DEVSETUP_STATE_DIR"/setup-*.log 2>/dev/null | head -n 1)
+        check "failed phase logs the outcome" "grep -q 'run ended: phase 1 finished with failures' '$fail_log'"
     else
         skp "sudo prerequisite and failed-install checks (sudo is passwordless or absent)"
     fi

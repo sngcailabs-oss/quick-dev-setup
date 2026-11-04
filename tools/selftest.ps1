@@ -212,11 +212,53 @@ $r = Invoke-DevSetup @{ Status = $true }
 $after = State-Hash
 Check '-Status does not write state' ($before -eq $after)
 
+# --Status is read-only even when the saved phase state is stale.
+Set-Content -Path $stateFile -Value @('PHASE_0=DONE', 'PHASE_1=DONE') -Encoding UTF8
+$before = State-Hash
+$r = Invoke-DevSetup @{ Status = $true }
+$after = State-Hash
+Check '-Status does not queue stale phases' (-not ($r.Out -match 'queued again'))
+Check '-Status leaves stale state untouched' ($before -eq $after)
+Reset-State
+
 # ── dotfile managed block (dot-sourced internals) ───────────────────────────
 $env:DEVSETUP_SOURCE_ONLY = '1'
 . $script
 $env:DEVSETUP_SOURCE_ONLY = '0'
 $Script:DryRun = $false
+
+# A hard failure must still record the outcome and the log path.
+$failDir = Join-Path $sandbox 'fail-state'
+New-Item -ItemType Directory -Path $failDir -Force | Out-Null
+Set-Content -Path (Join-Path $failDir 'state') -Value @('PHASE_0=DONE') -Encoding UTF8
+$oldStateDir = $env:DEVSETUP_STATE_DIR
+$env:DEVSETUP_STATE_DIR = $failDir
+$env:DEVSETUP_SKIP_JQ_INSTALL = '1'
+$r = Invoke-DevSetup @{ Items = 'no.such.capability'; Yes = $true }
+$env:DEVSETUP_STATE_DIR = $oldStateDir
+$env:DEVSETUP_SKIP_JQ_INSTALL = '1'
+$failLog = Get-ChildItem (Join-Path $failDir 'setup-*.log') -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime | Select-Object -Last 1
+Check 'failed run exits 1' ($r.Code -eq 1)
+Check 'failed run writes a log' ($null -ne $failLog)
+if ($failLog) {
+    $failText = Get-Content $failLog.FullName -Raw
+    Check 'failed run records failure' ($failText -match 'run ended: failed')
+    Check 'failed run records the log path' ($failText -match [regex]::Escape("log path: $($failLog.FullName)"))
+}
+else {
+    Skip 'failed run records failure (no log created)'
+    Skip 'failed run records the log path (no log created)'
+}
+
+$runLog = Join-Path $sandbox 'run-end.log'
+Set-Content -Path $runLog -Value '' -Encoding UTF8
+$Script:LogFile = $runLog
+$out = (& { Write-RunLog 'test complete' } 6>&1 | Out-String)
+$logText = Get-Content $runLog -Raw
+Check 'run end logs the log file name' ($logText -match 'log file: run-end\.log')
+Check 'run end logs the full log path' ($logText -match [regex]::Escape("log path: $runLog"))
+Check 'run end prints the log name and path' ($out -match 'Log file: run-end\.log' -and $out -match [regex]::Escape("Log path: $runLog"))
 
 $tf = Join-Path $fakeHome '.testrc'
 Set-Content -Path $tf -Value 'export KEEP=1' -Encoding UTF8

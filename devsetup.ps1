@@ -82,8 +82,10 @@ function Header  { param($m) Write-Host ''; Rule; Write-Host "  $m" -ForegroundC
 $Script:StateDir = if ($env:DEVSETUP_STATE_DIR) { $env:DEVSETUP_STATE_DIR } else { Join-Path $env:LOCALAPPDATA 'devsetup' }
 $Script:StateFile = Join-Path $Script:StateDir 'state'
 $Script:ProfileFile = Join-Path $Script:StateDir 'profile.tsv'
-$Script:LogFile = Join-Path $Script:StateDir ("setup-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$Script:LogFile = Join-Path $Script:StateDir ("setup-{0}-{1}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $PID)
 $Script:State = @{}
+$Script:RunLogged = $false
+$Script:TrackRunEnd = $false
 
 function Write-TextFile {
     # UTF-8 by default without a BOM, because Windows PowerShell 5.1's
@@ -127,6 +129,24 @@ function Log-Line {
     param($m)
     if (-not $Script:LogFile) { return }
     Add-Content -Path $Script:LogFile -Value ("[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m)
+}
+
+# Record how the run ended and show the log file by name and full path. Called
+# when setup completes and when the user quits from a phase checklist.
+function Write-RunLog {
+    param([string]$Reason)
+    if ($Script:DryRun -or -not $Script:LogFile) {
+        Write-Host '  Log:   (no log written for this run)' -ForegroundColor DarkGray
+        $Script:RunLogged = $true
+        return
+    }
+    $name = Split-Path $Script:LogFile -Leaf
+    Log-Line "run ended: $Reason"
+    Log-Line "log file: $name"
+    Log-Line "log path: $($Script:LogFile)"
+    Write-Host "  Log file: $name"
+    Write-Host "  Log path: $($Script:LogFile)"
+    $Script:RunLogged = $true
 }
 
 function Get-PhaseStatus { param($p) $v = $Script:State["PHASE_$p"]; if ($v) { $v } else { 'PENDING' } }
@@ -1934,6 +1954,7 @@ function Invoke-Phase {
                     else {
                         Info 'Progress saved. Run devsetup.ps1 again to carry on.'
                     }
+                    Write-RunLog 'quit by user'
                     exit 0
                 }
                 else { Select-Numbers $answer }
@@ -2551,7 +2572,12 @@ function Show-Summary {
     Write-Host '     4. Start local databases:  cd $HOME\dev\data-stack; docker compose up -d'
     Write-Host '     5. Check this machine:     devsetup.ps1 -Audit'
     Write-Host ''
-    Write-Host "  Log:   $Script:LogFile"
+    if ($Script:Failures.Count -gt 0) {
+        Write-RunLog 'setup finished with failures'
+    }
+    else {
+        Write-RunLog 'setup complete'
+    }
     Write-Host "  State: $Script:StateFile"
     Write-Host ''
 }
@@ -2722,6 +2748,24 @@ if ([Console]::IsInputRedirected -and -not $Script:AssumeYes -and -not $env:DEVS
     exit 1
 }
 
+# Every non-read-only run gets a final log entry, even on a hard exit.
+$Script:TrackRunEnd = -not ($Script:ReadOnly -or $Help -or $Reset)
+if ($Script:TrackRunEnd) {
+    try {
+        $cancelHandler = [ConsoleCancelEventHandler]{
+            param($sender, $eventArgs)
+            $eventArgs.Cancel = $true
+            if ($Script:TrackRunEnd -and -not $Script:RunLogged) {
+                Write-RunLog 'interrupted (Ctrl+C)'
+            }
+            [Environment]::Exit(130)
+        }
+        [Console]::add_CancelKeyPress($cancelHandler)
+    }
+    catch { }
+}
+
+try {
 Initialize-State
 Load-Pins
 Load-Extras
@@ -2785,19 +2829,25 @@ if ($Items) {
 if ($Audit)   { Invoke-Audit; exit 0 }
 if ($SelfUpdate) {
     Invoke-SelfUpdate | Out-Null
+    Write-RunLog 'self-update complete'
     exit 0
 }
 if ($Add) {
     if (-not (Invoke-Add $Add $Source $Type $Package)) { exit 1 }
+    Write-RunLog 'add complete'
     exit 0
 }
 if ($Update)  {
     $updateFailed = Invoke-UpdateMode
-    if ($updateFailed -gt 0) { exit 1 }
+    if ($updateFailed -gt 0) {
+        Write-RunLog 'update finished with failures'
+        exit 1
+    }
+    Write-RunLog 'update complete'
     exit 0
 }
-if ($Status)  { $Script:NoWrite = $true; Invoke-Verify; Show-Status; exit 0 }
-if ($Verify)  { Invoke-Verify; Show-Status; exit 0 }
+if ($Status)  { $Script:NoWrite = $true; Show-Status; exit 0 }
+if ($Verify)  { Invoke-Verify; Show-Status; Write-RunLog 'verify complete'; exit 0 }
 if ($Reset)   { Invoke-Reset; exit 0 }
 if ($PSBoundParameters.ContainsKey('Project')) {
     $m = Invoke-ProjectCheck $(if ($Project) { $Project } else { '.' })
@@ -2815,12 +2865,17 @@ if ($PSBoundParameters.ContainsKey('Phase')) {
     if ($Phase -eq 0) {
         if ($Script:DryRun -or (Get-PhaseStatus 0) -ne 'DONE') { Invoke-Preflight }
         Show-Status
+        Write-RunLog 'phase 0 complete'
         exit 0
     }
     if ((Get-PhaseStatus 0) -ne 'DONE' -and -not $Script:DryRun) { Invoke-Preflight }
     Invoke-Phase $Phase
     Show-Status
-    if ($Script:Failures.Count -gt 0) { exit 1 }
+    if ($Script:Failures.Count -gt 0) {
+        Write-RunLog "phase $Phase finished with failures"
+        exit 1
+    }
+    Write-RunLog "phase $Phase complete"
     exit 0
 }
 if ($Import) {
@@ -2850,3 +2905,9 @@ else {
 if ($Script:Failures.Count -gt 0) { exit 1 }
 for ($i = 0; $i -le 11; $i++) { if ((Get-PhaseStatus $i) -eq 'FAILED') { exit 1 } }
 exit 0
+}
+finally {
+    if ($Script:TrackRunEnd -and -not $Script:RunLogged) {
+        Write-RunLog 'failed'
+    }
+}

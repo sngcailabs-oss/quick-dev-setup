@@ -48,6 +48,9 @@ PRESET_GIVEN=0
 NO_WRITE=0
 READ_ONLY=0
 HAD_FAILURE=0
+RUN_TRACK=0
+RUN_END_LOGGED=0
+RUN_OUTCOME=""
 ITEM_FILTER=""
 ITEM_FILTER_GIVEN=0
 # Version pins: "|lang.python=3.12|lang.node=22|". PINS holds persisted and
@@ -110,7 +113,7 @@ init_paths() {
     fi
     mkdir -p "$STATE_DIR"
     touch "$STATE_FILE"
-    LOG_FILE="$STATE_DIR/setup-$(date +%Y%m%d-%H%M%S).log"
+    LOG_FILE="$STATE_DIR/setup-$(date +%Y%m%d-%H%M%S)-$$.log"
     touch "$LOG_FILE"
 }
 
@@ -124,6 +127,42 @@ log_info()    { log "i  $1"; }
 log_success() { log "OK $1"; }
 log_warn()    { log "!  $1"; }
 log_error()   { log "X  $1"; }
+
+# Record how the run ended and show the log file by name and full path. This is
+# called when setup completes and when the user quits from a phase checklist.
+log_run_end() {
+    local reason="$1" name
+    if [[ "$DRY_RUN" == "1" || -z "${LOG_FILE:-}" || "$LOG_FILE" == "/dev/null" ]]; then
+        printf '  Log:   (no log written for this run)\n'
+        RUN_END_LOGGED=1
+        return 0
+    fi
+    name=$(basename "$LOG_FILE")
+    log "run ended: $reason"
+    log "log file: $name"
+    log "log path: $LOG_FILE"
+    printf '  Log file: %s\n' "$name"
+    printf '  Log path: %s\n' "$LOG_FILE"
+    RUN_END_LOGGED=1
+}
+
+# EXIT/signal fallback for runs that stop before a normal quit or summary.
+on_exit() {
+    local rc=$?
+    if [[ "${RUN_TRACK:-0}" != "1" || "${RUN_END_LOGGED:-0}" == "1" ]]; then
+        return 0
+    fi
+    local reason="${RUN_OUTCOME:-}"
+    if [[ -z "$reason" ]]; then
+        if (( rc == 0 )); then
+            reason="complete"
+        else
+            reason="failed (exit $rc)"
+        fi
+    fi
+    log_run_end "$reason" || true
+    return 0
+}
 
 # Flat key=value store. Rewritten with grep + append rather than `sed -i`,
 # because BSD sed needs `-i ''` and GNU sed rejects it. One less portability trap.
@@ -1571,6 +1610,7 @@ validate_item_filter() {
         found=0
         for p in $(seq 1 11); do
             load_catalog "$p"
+            (( ${#CAT[@]} == 0 )) && continue
             for cap in "${CAT[@]}"; do
                 if [[ "${cap%%|*}" == "$tok" ]]; then found=1; break 2; fi
             done
@@ -1807,6 +1847,7 @@ run_phase() {
                     else
                         info "Progress saved. Run the same command again to carry on."
                     fi
+                    log_run_end "quit by user"
                     exit 0
                     ;;
                 *)              select_numbers "$answer" ;;
@@ -2328,6 +2369,7 @@ run_update() {
     if (( ${#UPD_CAPS[@]} == 0 )); then
         warn "Nothing on this machine can be updated by this script yet."
         printf '\n'
+        log_run_end "update complete (nothing to update)"
         return 0
     fi
 
@@ -2347,7 +2389,10 @@ run_update() {
                 for i in "${!UPD_CAPS[@]}"; do UPD_SEL[$i]=0; done
                 ;;
             "?"|help) update_help ;;
-            q|quit|exit) info "Nothing was updated."; return 0 ;;
+            q|quit|exit)
+                info "Nothing was updated."
+                log_run_end "update quit by user"
+                return 0 ;;
             *)        select_update_numbers "$answer" ;;
         esac
         if [[ -n "$trimmed" ]]; then continue; fi
@@ -2359,11 +2404,13 @@ run_update() {
 
     if (( count == 0 )); then
         info "Nothing selected, so nothing was updated."
+        log_run_end "update complete (nothing selected)"
         return 0
     fi
 
     if ! confirm "Update $count tool(s)?"; then
         info "Cancelled."
+        log_run_end "update cancelled"
         return 0
     fi
 
@@ -2383,8 +2430,10 @@ run_update() {
     printf '\n'
     if (( failed == 0 )); then
         success "All $count selected tool(s) updated."
+        log_run_end "update complete"
     else
         warn "$failed of $count could not be updated. See $LOG_FILE"
+        log_run_end "update finished with failures"
     fi
     printf '\n'
 }
@@ -2671,6 +2720,7 @@ cmd_self_update() {
     fi
     if ! confirm "Update catalog.json to these versions?"; then
         rm -f "$tmp"
+        RUN_OUTCOME="self-update cancelled"
         info "Cancelled."
         return 0
     fi
@@ -2939,7 +2989,7 @@ cmd_add() {
         read -r -p "  Enter = save   e = edit   q = cancel: " choice || choice=""
         case "$choice" in
             '') break ;;
-            q|Q) info "Cancelled."; return 0 ;;
+            q|Q) RUN_OUTCOME="add cancelled"; info "Cancelled."; return 0 ;;
             e|E|*) ;;
         esac
         read -r -p "  Edit which field (1-9): " field || field=""
@@ -3462,12 +3512,17 @@ do_phase_filter() {
     if (( p == 0 )); then
         run_preflight
         show_status
+        log_run_end "phase 0 complete"
         return 0
     fi
     if [[ "$(phase_status 0)" != "DONE" ]]; then run_preflight; fi
     run_phase "$p"
     show_status
-    if (( ${#FAILED_SUMMARY[@]} > 0 )); then return 1; fi
+    if (( ${#FAILED_SUMMARY[@]} > 0 )); then
+        log_run_end "phase $p finished with failures"
+        return 1
+    fi
+    log_run_end "phase $p complete"
     return 0
 }
 
@@ -3574,7 +3629,11 @@ print_summary() {
     printf '     4. Start local databases:  cd ~/developer/data-stack && docker compose up -d\n'
     printf '     5. Check this machine:     %s --audit\n' "$PROG"
     printf '\n'
-    printf '  Log:   %s\n' "$LOG_FILE"
+    if (( ${#FAILED_SUMMARY[@]} > 0 )); then
+        log_run_end "setup finished with failures"
+    else
+        log_run_end "setup complete"
+    fi
     printf '  State: %s\n' "$STATE_FILE"
     printf '\n'
 
@@ -3688,6 +3747,14 @@ main() {
         help|version|audit|selfcheck|status|project|export|revert) READ_ONLY=1 ;;
     esac
 
+    # Track a final log entry only for runs that actually do work and create a
+    # log. Read-only, dry-run, help and reset modes stay untouched.
+    case "$mode" in
+        ""|phase|import|verify|update|add|self_update) RUN_TRACK=1 ;;
+        *) RUN_TRACK=0 ;;
+    esac
+    if [[ "$READ_ONLY" == "1" ]]; then RUN_TRACK=0; fi
+
     # A phase run without a terminal cannot answer the confirmation. Do this
     # before any catalog read or prerequisite install, so it cannot hang on a
     # sudo/jq prompt.
@@ -3697,6 +3764,10 @@ main() {
     fi
 
     init_paths
+    if [[ "$RUN_TRACK" == "1" ]]; then
+        trap 'on_exit' EXIT
+        trap 'RUN_OUTCOME="interrupted"; exit 130' INT TERM
+    fi
     load_pins
     load_extras
     bootstrap_path
@@ -3759,10 +3830,14 @@ main() {
         audit)    cmd_audit; exit 0 ;;
         selfcheck) cmd_selfcheck; exit $? ;;
         update)   run_update; if (( ${#FAILED_SUMMARY[@]} > 0 )); then exit 1; fi; exit 0 ;;
-        self_update) cmd_self_update; exit $? ;;
-        add)      cmd_add "$add_arg" "$add_source" "$add_type" "$add_package"; exit $? ;;
+        self_update)
+            if cmd_self_update; then log_run_end "${RUN_OUTCOME:-self-update complete}"; exit 0; fi
+            log_run_end "self-update finished with failures"; exit 1 ;;
+        add)
+            if cmd_add "$add_arg" "$add_source" "$add_type" "$add_package"; then log_run_end "${RUN_OUTCOME:-add complete}"; exit 0; fi
+            log_run_end "add finished with failures"; exit 1 ;;
         status)   NO_WRITE=1; show_status; exit 0 ;;
-        verify)   verify_state_integrity; show_status; exit 0 ;;
+        verify)   verify_state_integrity; show_status; log_run_end "verify complete"; exit 0 ;;
         reset)    do_reset; exit 0 ;;
         project)  cmd_project "$project_arg"; exit $? ;;
         export)   cmd_export "$export_arg"; exit 0 ;;
