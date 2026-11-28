@@ -52,6 +52,7 @@ install of the same tools would:
 | Risk | Mitigation |
 |---|---|
 | Running the whole thing as root | Refuses when `id -u` is 0; elevates only per-command |
+| Sudo ticket kept alive | No background keep-alive. The preflight runs `sudo -v` once, each privileged command goes through `run_sudo`, and vendor installers drop the ticket first (see [Privilege and sudo](#privilege-and-sudo)) |
 | Unattended "yes" from a pipe | `confirm` fails closed when stdin is not a terminal and `--yes` was not passed |
 | Mutable installer URLs | Vendor installers come from release tags or commit SHAs, not branches. Tags can be moved by the upstream repository, so a tag is a stronger pin than a branch, not an immutable one. The vendor installers that cannot be pinned are listed below with a pinned artifact instead |
 | Repo-hosted installers | Resolve a **release tag** via the GitHub API and record it; the install fails loudly rather than falling back to a branch. The lookup is trust on first use (see below) |
@@ -59,7 +60,7 @@ install of the same tools would:
 | Corrupted direct download | The Chrome `.deb` is checked against the sha256 in Google's apt `Packages` index; an unreadable index or a mismatch fails closed. Both files come from `dl.google.com` over HTTPS, so this detects corruption and mismatches, not a substituted or compromised CDN (see below) |
 | Redirector URLs | `aka.ms` removed; Azure CLI installs through snap |
 | Predictable temp files | `mktemp -d` for downloaded packages, removed on both paths |
-| Broken apt state | A repository's `.list` is written only after its signing key downloads and is non-empty |
+| Broken apt state | A repository's `.list` is written only after its signing key downloads, is non-empty and has the pinned primary-key fingerprints (see [Apt signing keys](#apt-signing-keys)) |
 | Network-reachable databases | The local data stack binds to `127.0.0.1` |
 | Dotfile damage | Managed blocks only, backup first, symlinks written through, unbalanced markers abort |
 | Injection through data | Package ids are quoted everywhere and come from a static `case`; profile values are compared, never executed |
@@ -67,6 +68,46 @@ install of the same tools would:
 
 `--dry-run` prints every remote URL and every command it would run, so the whole
 plan is reviewable before execution.
+
+## Privilege and sudo
+
+devsetup does not run as root. It refuses when `id -u` is 0, and each command that
+needs root runs through `sudo` by itself. On Linux, the preflight asks for the
+password once with `sudo -v`, and stops if sudo needs a password with no terminal
+attached.
+
+- There is no background keep-alive. An earlier version ran a loop that refreshed
+  the sudo ticket for the whole run, which kept root available between phases. That
+  loop is removed.
+- The ticket lasts for sudo's own timeout (5 minutes by default on most systems). A
+  later step that needs root after the ticket expires prompts again at the terminal.
+  Without a terminal, that step fails and is reported as failed.
+- devsetup drops the ticket (`sudo -k`) before each vendor installer runs, so a
+  `curl | bash` installer cannot use a cached root ticket. Apt steps prompt again
+  through `run_sudo` when they need root.
+
+## Apt signing keys
+
+Debian and Ubuntu installs add three third-party apt repositories: GitHub CLI,
+Kubernetes and HashiCorp. For each one, devsetup downloads the signing key over
+HTTPS to a temp file and reads its primary-key fingerprints with
+`gpg --show-keys --with-colons`. The key is installed to `/etc/apt/keyrings/` only
+when that set matches the fingerprints pinned in `lib/platform-linux.sh`. The
+`.list` file that makes apt use the repository is written after the check, so a
+mismatch leaves apt unchanged.
+
+- The installed file is the file that was checked. There is no second download
+  between verification and install.
+- A mismatch, or a key with an extra or missing primary key, skips that repository
+  and logs an error. The other repositories still run.
+- If `gpg` is not installed, no key is verified and no repository is added. On a
+  minimal image, install `gnupg` first.
+- The pins were read from the keys these URLs served on 2026-11-29. The GitHub CLI
+  keyring has two primary keys (an older one and a rotated one), and both are
+  pinned. The Kubernetes pin is for the v1.31 repository line in its URL.
+- A vendor key rotation makes that repository skip until a release reviews the
+  rotation and moves the pin. That is intended: a rotated key is not trusted by
+  default.
 
 ## Vendor installers and downloaded artifacts
 
@@ -84,12 +125,16 @@ here with its disposition.
 | `https://github.com/jenv/jenv.git` | jenv (Linux) | Cloned with `--branch 0.6.0` from the catalog's `#0.6.0` fragment |
 | `https://raw.githubusercontent.com/Homebrew/install/e09ddecb4d4f4a3e776c00c62e010276133d1eed/install.sh` | Homebrew bootstrap (macOS) | Pinned by commit; refreshed with each release |
 | `jesseduffield/lazydocker` (`script-tag`) | lazydocker (Linux) | **Exception** — trust on first use: the latest release tag is looked up at install time and the installer is run from that tag. The tag is recorded in state; no hash is pinned. See below |
+| `https://api.github.com/repos/jesseduffield/lazydocker/releases/latest` and `https://raw.githubusercontent.com/jesseduffield/lazydocker/<tag>/scripts/install_update_linux.sh` | lazydocker (Linux), the `script-tag` lookup and fetch | **Exception** — the tag comes from the API at install time; the script is fetched from that tag and piped to `bash`. Same trust as the row above. See below |
 | npm globals: `pnpm`, `typescript`, `ts-node`, `@anthropic-ai/claude-code`, `@openai/codex`, `opencode-ai`, `@github/copilot` (`npm-g`) | Phase 4 tools | **Exception** — unpinned: `npm install -g <package>` takes the registry's current version. See below |
 | Ollama tags: `qwen2.5-coder:7b`, `llama3.2`, `nomic-embed-text` (`ollama-model`) | Phase 8 models | **Exception** — mutable tags pulled at run time. See below |
 | `uv python install --default` and `fnm install --lts` | Latest Python and Node.js LTS | **Exception** — the newest stable or LTS release is taken at run time. See below |
 | `https://bun.sh/install` | Bun (Linux) | **Exception** — pinned artifact instead; see below |
 | `https://fly.io/install.sh` | flyctl (Linux) | **Exception** — pinned artifact instead; see below |
 | `https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb` | Chrome (Linux) | **Exception** — checksum verification instead; see below |
+| `https://cli.github.com/packages/githubcli-archive-keyring.gpg` | GitHub CLI apt repository (Linux) | Signing key checked against pinned fingerprints `2C6106201985B60E6C7AC87323F3D4EA75716059` and `7F38BBB59D064DBCB3D84D725612B36462313325` (the two primary keys in the vendor's keyring). A mismatch skips the repository. See [Apt signing keys](#apt-signing-keys) |
+| `https://pkgs.k8s.io/core:/stable:/v1.31/deb/Release.key` | Kubernetes apt repository (Linux) | Signing key checked against pinned fingerprint `DE15B14486CD377B9E876E1A234654DA9A296436`. A mismatch skips the repository. See [Apt signing keys](#apt-signing-keys) |
+| `https://apt.releases.hashicorp.com/gpg` | HashiCorp apt repository (Linux) | Signing key checked against pinned fingerprint `D55C0D1AC78A8D8126CB631CFC9CA96ACA026560`. A mismatch skips the repository. See [Apt signing keys](#apt-signing-keys) |
 | `https://endoflife.date/api/*.json` | Version prompts and `--self-update` | Read-only version feed. It changes which version is offered, not the code that runs |
 
 Manual entries (`https://github.com/1jehuang/jcode`,
@@ -119,6 +164,29 @@ repository are signature-verified by apt.
 
 Tag pins are only as strong as the upstream repository's tag protection. A pinned
 tag is not a content hash.
+
+## Data stack images
+
+devsetup writes a `docker compose` file for the local databases in
+`~/developer/data-stack`. Its images use full version tags:
+
+| Image | Tag |
+|---|---|
+| `mysql` | `8.0.40` |
+| `mariadb` | `11.4.4` |
+| `redis` | `7.4.2-alpine` |
+| `chromadb/chroma` | `0.5.20` |
+
+These are version tags, not digests. An image owner can re-push a tag, so the pin
+is only as strong as the registry's tag protection. devsetup does not check digests.
+The services bind to `127.0.0.1` (see the mitigations table).
+
+## CI and development tools
+
+The CI workflows in `.github/workflows` install lint and analysis tools on the
+GitHub runners: `shellcheck` (apt), `actionlint` v1.7.7 (`go install`) and
+PSScriptAnalyzer 1.22.0 (PowerShell Gallery). These are dev-only. devsetup never
+installs or runs them on a user's machine.
 
 ## What we will not do
 

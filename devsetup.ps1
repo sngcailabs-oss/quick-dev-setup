@@ -990,7 +990,7 @@ services:
       timeout: 5s
       retries: 5
   mysql:
-    image: mysql:8.0
+    image: mysql:8.0.40
     container_name: dev_mysql
     restart: unless-stopped
     ports: ["127.0.0.1:3306:3306"]
@@ -999,7 +999,7 @@ services:
       MYSQL_DATABASE: dev_db
     volumes: [mysql_data:/var/lib/mysql]
   mariadb:
-    image: mariadb:11
+    image: mariadb:11.4.4
     container_name: dev_mariadb
     restart: unless-stopped
     ports: ["127.0.0.1:3307:3306"]
@@ -1008,13 +1008,13 @@ services:
       MARIADB_DATABASE: maria_db
     volumes: [mariadb_data:/var/lib/mysql]
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.2-alpine
     container_name: dev_redis
     restart: unless-stopped
     ports: ["127.0.0.1:6379:6379"]
     volumes: [redis_data:/data]
   chroma:
-    image: chromadb/chroma:latest
+    image: chromadb/chroma:0.5.20
     container_name: dev_chroma
     restart: unless-stopped
     ports: ["127.0.0.1:8000:8000"]

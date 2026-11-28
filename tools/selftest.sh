@@ -262,11 +262,30 @@ check "dry run still shows the plan with isolated caches" "grep -q 'Phase 1' '$s
 check "dry run leaves no uv cache in HOME" "[ ! -e '$cachehome/.cache/uv' ]"
 check "dry run leaves no fnm install in HOME" "[ ! -e '$cachehome/.local/share/fnm' ]"
 check "dry run leaves no fnm multishell in HOME" "[ ! -e '$cachehome/.local/state/fnm_multishells' ]"
+check "dry run leaves the throwaway HOME empty" "[ -z \"\$(ls -A '$cachehome')\" ]"
 if [[ "$os_name" == "Darwin" ]]; then
     check "dry run leaves no Homebrew cache in HOME" "[ ! -e '$cachehome/Library/Caches/Homebrew' ]"
 else
     skp "Homebrew cache isolation (not macOS)"
 fi
+
+# --audit is read-only and must not write caches either: it probes the same
+# tools (fnm, uv, brew) and some of them create directories on first use.
+audithome="$sandbox/audit-home"
+mkdir -p "$audithome"
+HOME="$audithome" DEVSETUP_STATE_DIR="$cachedir" PATH="$cachebin:$PATH" \
+    "$script" --audit >"$sandbox/cache-audit.txt" 2>&1
+audit_rc=$?
+check "--audit still runs with isolated caches" "[ $audit_rc -eq 0 ]"
+check "--audit leaves no uv cache in HOME" "[ ! -e '$audithome/.cache/uv' ]"
+check "--audit leaves no fnm install in HOME" "[ ! -e '$audithome/.local/share/fnm' ]"
+check "--audit leaves no fnm multishell in HOME" "[ ! -e '$audithome/.local/state/fnm_multishells' ]"
+if [[ "$os_name" == "Darwin" ]]; then
+    check "--audit leaves no Homebrew cache in HOME" "[ ! -e '$audithome/Library/Caches/Homebrew' ]"
+else
+    skp "Homebrew cache isolation for --audit (not macOS)"
+fi
+check "--audit leaves the throwaway HOME empty" "[ -z \"\$(ls -A '$audithome')\" ]"
 
 # Read-only verbs must not create state or a log either.
 rm -rf "$DEVSETUP_STATE_DIR"
@@ -438,6 +457,15 @@ reset_state
 "$script" --phase 1 < /dev/null >/dev/null 2>&1
 check "--phase without a tty and without --yes fails" "[ $? -eq 1 ]"
 
+# A dry-run phase prints its plan without a prompt and without a tty, so it is
+# usable from scripts and CI without --yes.
+reset_state
+"$script" --dry-run --phase 1 < /dev/null >"$sandbox/phase-dry.txt" 2>&1
+phase_dry_rc=$?
+check "--dry-run --phase works without a tty or --yes" "[ $phase_dry_rc -eq 0 ]"
+check "--dry-run --phase shows the phase plan" "grep -q 'Phase 1 of 11' '$sandbox/phase-dry.txt'"
+check "--dry-run --phase never asks to install" "! grep -q 'Install .* item(s)' '$sandbox/phase-dry.txt'"
+
 # --items selects exactly the requested capabilities.
 reset_state
 "$script" --dry-run --yes --items shell.tree,shell.ripgrep >"$sandbox/items.txt" 2>&1
@@ -596,6 +624,104 @@ bbefore=$(hash_of "$bf")
 bash "$blocktest" "$bf" >/dev/null 2>&1
 bafter=$(hash_of "$bf")
 check "unbalanced markers leave file untouched" "[ '$bbefore' = '$bafter' ]"
+
+# ── no sudo ticket for vendor installers ────────────────────────────────────
+# A script, tagged script or git clone runs in this process tree. If apt left a
+# live sudo timestamp, the vendor installer could use it without asking. Each
+# installer must run `sudo -k` first.
+sudobin="$sandbox/sudobin"
+sudolog="$sandbox/sudo.log"
+mkdir -p "$sudobin"
+: > "$sudolog"
+cat > "$sudobin/sudo" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$SUDO_LOG"
+exit 0
+SH
+cat > "$sudobin/curl" <<'SH'
+#!/usr/bin/env bash
+for arg in "$@"; do
+    case "$arg" in
+        *api.github.com*) printf '  "tag_name": "v1.2.3",\n'; exit 0 ;;
+    esac
+done
+printf 'exit 0\n'
+SH
+cat > "$sudobin/git" <<'SH'
+#!/usr/bin/env bash
+exit 0
+SH
+chmod +x "$sudobin/sudo" "$sudobin/curl" "$sudobin/git"
+
+sudotest="$sandbox/sudo-ticket.sh"
+cat > "$sudotest" <<'EOS'
+set -uo pipefail
+DEVSETUP_SOURCE_ONLY=1
+export DEVSETUP_SOURCE_ONLY
+. "$ROOT/lib/common.sh"
+LOG_FILE=/dev/null
+DRY_RUN=0
+READ_ONLY=0
+install_script "https://example.invalid/install.sh" "Fake installer"
+install_script_tag "acme/tool" "Fake tag installer" "install.sh"
+install_git_clone "https://example.invalid/tool.git" "Fake clone" "$CLONE_DEST"
+EOS
+SUDO_LOG="$sudolog" ROOT="$root" CLONE_DEST="$sandbox/clone-dest" \
+    PATH="$sudobin:$fakebin" bash "$sudotest" >"$sandbox/sudo-ticket.txt" 2>&1
+check "vendor installers succeed in the ticket test" "[ $? -eq 0 ]"
+check "script, tagged script and clone each drop the sudo ticket" \
+      "[ \"\$(grep -cE '^-k$' '$sudolog')\" -eq 3 ]"
+
+# ── private state and log ───────────────────────────────────────────────────
+# The log names the machine and the commands that ran; keep it and the state
+# directory readable only by the account that owns them.
+permtest="$sandbox/path-perms.sh"
+cat > "$permtest" <<'EOS'
+set -uo pipefail
+DEVSETUP_SOURCE_ONLY=1
+export DEVSETUP_SOURCE_ONLY
+. "$ROOT/lib/common.sh"
+STATE_DIR="$PERM_STATE"
+STATE_FILE="$STATE_DIR/state"
+DRY_RUN=0
+NO_WRITE=0
+READ_ONLY=0
+init_paths
+printf '%s\n' "$LOG_FILE"
+EOS
+perm_state="$sandbox/perm-state"
+permlog=$(ROOT="$root" PERM_STATE="$perm_state" bash "$permtest" 2>/dev/null)
+check "state directory is 0700" \
+      "[ \"\$(ls -ld '$perm_state' | cut -c1-10)\" = 'drwx------' ]"
+check "state file is 0600" \
+      "[ \"\$(ls -l '$perm_state/state' | cut -c1-10)\" = '-rw-------' ]"
+check "log file is 0600" \
+      "[ -n '$permlog' ] && [ \"\$(ls -l '$permlog' | cut -c1-10)\" = '-rw-------' ]"
+
+# ── data-stack image pins ───────────────────────────────────────────────────
+# Every image must name a full version, so a rebuild cannot silently pull a
+# different major release. `:latest` is never acceptable.
+ds_home="$sandbox/datastack-home"
+ds_test="$sandbox/datastack.sh"
+mkdir -p "$ds_home"
+cat > "$ds_test" <<'EOS'
+set -uo pipefail
+DEVSETUP_SOURCE_ONLY=1
+export DEVSETUP_SOURCE_ONLY
+. "$ROOT/lib/common.sh"
+LOG_FILE=/dev/null
+DRY_RUN=0
+READ_ONLY=0
+act_datastack
+EOS
+HOME="$ds_home" ROOT="$root" bash "$ds_test" >/dev/null 2>&1
+ds_compose="$ds_home/developer/data-stack/docker-compose.yml"
+check "data-stack compose is written" "[ -f '$ds_compose' ]"
+check "mysql is pinned to a full version" "grep -q 'image: mysql:8.0.40' '$ds_compose'"
+check "mariadb is pinned to a full version" "grep -q 'image: mariadb:11.4.4' '$ds_compose'"
+check "redis is pinned to a full version" "grep -q 'image: redis:7.4.2-alpine' '$ds_compose'"
+check "chroma is pinned to a full version" "grep -q 'image: chromadb/chroma:0.5.20' '$ds_compose'"
+check "no data-stack image uses :latest" "! grep -q 'image: .*:latest' '$ds_compose'"
 
 # ── preset escalation ───────────────────────────────────────────────────────
 printf 'PHASE_0=DONE\nPHASE_4=DONE\nPRESET=standard\n' > "$STATEF"

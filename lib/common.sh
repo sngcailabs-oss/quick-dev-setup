@@ -111,10 +111,19 @@ init_paths() {
         LOG_FILE="/dev/null"
         return 0
     fi
+    # The log records the user's machine details and full command lines; keep
+    # the state directory and the log private to the account that owns them.
+    local old_umask
+    old_umask=$(umask)
+    umask 077
     mkdir -p "$STATE_DIR"
+    chmod 700 "$STATE_DIR" 2>/dev/null || true
     touch "$STATE_FILE"
+    chmod 600 "$STATE_FILE" 2>/dev/null || true
     LOG_FILE="$STATE_DIR/setup-$(date +%Y%m%d-%H%M%S)-$$.log"
     touch "$LOG_FILE"
+    chmod 600 "$LOG_FILE" 2>/dev/null || true
+    umask "$old_umask"
 }
 
 log() {
@@ -173,11 +182,16 @@ get_state() {
 }
 
 set_state() {
-    local key="$1" val="$2" tmp
+    local key="$1" val="$2" tmp old_umask
     tmp="$STATE_FILE.tmp.$$"
+    # The rewrite replaces the file init_paths created with 0600; use the same
+    # private mode so saved progress never becomes group/world-readable.
+    old_umask=$(umask)
+    umask 077
     grep -v "^${key}=" "$STATE_FILE" > "$tmp" 2>/dev/null || true
     printf '%s=%s\n' "$key" "$val" >> "$tmp"
     mv "$tmp" "$STATE_FILE"
+    umask "$old_umask"
 }
 
 phase_status() { local v; v=$(get_state "PHASE_$1"); printf '%s' "${v:-PENDING}"; }
@@ -209,12 +223,13 @@ profile_override() {
     esac
 }
 
-# ── Dry-run cache isolation ─────────────────────────────────────────────────
-# A rehearsal must not leave caches behind in the real home, but it still has
-# to see what is installed. Point uv, Homebrew and fnm's per-shell state at one
-# throwaway directory and remove it on exit. FNM_DIR is only redirected when it
-# does not exist yet: it holds installed Node versions, not a cache, so moving
-# an existing one would hide that install from the plan.
+# ── Read-only cache isolation ───────────────────────────────────────────────
+# A rehearsal (--dry-run) and a read-only verb (--audit) must not leave caches
+# behind in the real home, but they still have to see what is installed. Point
+# uv, Homebrew, XDG caches/state and fnm's per-shell state at one throwaway
+# directory and remove it on exit. FNM_DIR is only redirected when it does not
+# exist yet: it holds installed Node versions, not a cache, so moving an
+# existing one would hide that install from the plan.
 DRY_RUN_TMP=""
 dry_run_cleanup() {
     if [[ -n "${DRY_RUN_TMP:-}" && -d "$DRY_RUN_TMP" ]]; then
@@ -222,8 +237,8 @@ dry_run_cleanup() {
     fi
 }
 
-isolate_dry_run_caches() {
-    if [[ "$DRY_RUN" != "1" ]]; then return 0; fi
+isolate_cache_writes() {
+    if [[ "$DRY_RUN" != "1" ]] && [[ "$READ_ONLY" != "1" ]]; then return 0; fi
     DRY_RUN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/devsetup-dry-run.XXXXXX") || {
         DRY_RUN_TMP=""
         return 0
@@ -238,8 +253,8 @@ isolate_dry_run_caches() {
         export FNM_DIR="$DRY_RUN_TMP/fnm"
     fi
     mkdir -p "$UV_CACHE_DIR" "$HOMEBREW_CACHE" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
-    # A dry run never sets the run-tracking EXIT trap, so this one is the only
-    # EXIT handler that can be installed.
+    # A read-only run never sets the run-tracking EXIT trap, so this one is the
+    # only EXIT handler that can be installed.
     trap 'dry_run_cleanup' EXIT
 }
 
@@ -1060,9 +1075,17 @@ human_mb() {
 
 # ── Installers ──────────────────────────────────────────────────────────────
 
-
-
-
+# Third-party installers (curl | bash, a tagged script, a git clone) run in
+# this process tree. A sudo ticket cached earlier by apt must not be usable by
+# them, because they would then get root without asking. Drop the timestamp
+# first; apt installs still prompt through run_sudo when they need it. `sudo -k`
+# is best-effort: sudo may be absent or configured without a ticket cache.
+drop_sudo_ticket() {
+    if [[ "$DRY_RUN" == "1" ]]; then return 0; fi
+    if [[ "$(id -u)" == "0" ]]; then return 0; fi
+    if has_cmd sudo; then sudo -k >/dev/null 2>&1 || true; fi
+    return 0
+}
 
 install_script() {
     local url="$1" name="$2" extra="${3:-}" word envs="" args=""
@@ -1077,6 +1100,7 @@ install_script() {
     done
     if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] curl -fsSL $url |$envs bash -s --$args"; return 0; fi
     info "Installing $name from $url ..."
+    drop_sudo_ticket
     # shellcheck disable=SC2086
     if curl -fsSL "$url" | env $envs bash -s -- $args; then
         log_success "$name installed"; return 0
@@ -1110,6 +1134,7 @@ install_script_tag() {
     fi
     url="https://raw.githubusercontent.com/${repo}/${tag}/${path}"
     info "Installing $name at $tag..."
+    drop_sudo_ticket
     if curl -fsSL "$url" | bash; then
         if [[ -n "$cap" ]]; then set_state "TAG_${cap}" "$tag"; fi
         log_success "$name installed at $tag"
@@ -1140,6 +1165,7 @@ install_git_clone() {
     info "Installing $name..."
     local -a clone=(clone --depth 1)
     if [[ -n "$ref" ]]; then clone+=(--branch "$ref"); fi
+    drop_sudo_ticket
     if git "${clone[@]}" "$url" "$dest" >/dev/null 2>&1; then
         log_success "$name installed"; return 0
     fi
@@ -1443,7 +1469,7 @@ services:
       retries: 5
 
   mysql:
-    image: mysql:8.0
+    image: mysql:8.0.40
     container_name: dev_mysql
     restart: unless-stopped
     ports: ["127.0.0.1:3306:3306"]
@@ -1458,7 +1484,7 @@ services:
       retries: 5
 
   mariadb:
-    image: mariadb:11
+    image: mariadb:11.4.4
     container_name: dev_mariadb
     restart: unless-stopped
     ports: ["127.0.0.1:3307:3306"]
@@ -1473,7 +1499,7 @@ services:
       retries: 5
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.2-alpine
     container_name: dev_redis
     restart: unless-stopped
     ports: ["127.0.0.1:6379:6379"]
@@ -1485,7 +1511,7 @@ services:
       retries: 5
 
   chroma:
-    image: chromadb/chroma:latest
+    image: chromadb/chroma:0.5.20
     container_name: dev_chroma
     restart: unless-stopped
     ports: ["127.0.0.1:8000:8000"]
@@ -2154,11 +2180,14 @@ run_phase() {
         done
     fi
 
-    if ! confirm "Install $count item(s), about $(human_mb "$total")?"; then
-        info "Skipped."
-        record_skips "$p"
-        phase_set "$p" "SKIPPED"
-        return 0
+    # A rehearsal prints the plan; it must not stop at an install confirmation.
+    if [[ "$DRY_RUN" != "1" ]]; then
+        if ! confirm "Install $count item(s), about $(human_mb "$total")?"; then
+            info "Skipped."
+            record_skips "$p"
+            phase_set "$p" "SKIPPED"
+            return 0
+        fi
     fi
 
     # Phase 4 installs npm globals; without Node.js from Phase 3 they cannot
@@ -3845,7 +3874,9 @@ print_summary() {
 main() {
     # Never run the whole thing as root: the remote installers, npm globals
     # and profile edits would all land in /root instead of the user's account.
-    if [[ "$(id -u)" == "0" ]] && [[ "${DEVSETUP_ALLOW_ROOT:-0}" != "1" ]]; then
+    # There is deliberately no override; a test that runs as root is testing a
+    # configuration devsetup does not support.
+    if [[ "$(id -u)" == "0" ]]; then
         error "Run this as your normal user, not with sudo or as root."
         error "It asks for sudo only where a package manager needs it."
         exit 1
@@ -3858,10 +3889,6 @@ main() {
         if [[ "$a" == "--dry-run" ]]; then DRY_RUN=1; fi
     done
     if [[ "$DRY_RUN" == "1" ]]; then READ_ONLY=1; fi
-
-    # Keep everything a rehearsal's checks touch out of the real home. This has
-    # to happen before platform_detect and the PATH bootstrap, which run tools.
-    isolate_dry_run_caches
 
     platform_detect
 
@@ -3949,6 +3976,11 @@ main() {
         help|version|audit|selfcheck|status|project|export|revert) READ_ONLY=1 ;;
     esac
 
+    # Keep everything a rehearsal's or audit's checks touch out of the real
+    # home. This runs after the flags are parsed (so READ_ONLY is known) and
+    # before the PATH bootstrap, catalog reads and package-manager probes.
+    isolate_cache_writes
+
     # Track a final log entry only for runs that actually do work and create a
     # log. Read-only, dry-run, help and reset modes stay untouched.
     case "$mode" in
@@ -3957,10 +3989,11 @@ main() {
     esac
     if [[ "$READ_ONLY" == "1" ]]; then RUN_TRACK=0; fi
 
-    # A phase run without a terminal cannot answer the confirmation. Do this
-    # before any catalog read or prerequisite install, so it cannot hang on a
-    # sudo/jq prompt.
-    if [[ "$mode" == "phase" ]] && [[ ! -t 0 ]] && [[ "$ASSUME_YES" != "1" ]]; then
+    # A phase run without a terminal cannot answer the confirmation. A dry run
+    # never asks, so it is allowed through without --yes. Do this before any
+    # catalog read or prerequisite install, so it cannot hang on a sudo/jq
+    # prompt.
+    if [[ "$mode" == "phase" ]] && [[ ! -t 0 ]] && [[ "$ASSUME_YES" != "1" ]] && [[ "$DRY_RUN" != "1" ]]; then
         error "No terminal attached for --phase. Add --yes to run it unattended."
         exit 1
     fi

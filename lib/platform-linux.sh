@@ -5,7 +5,7 @@
 #  This file owns everything that only makes sense on Debian/Ubuntu:
 #    * OS detection (including WSL)
 #    * apt, snap and third-party repositories
-#    * the Phase 0 preflight and sudo keep-alive
+#    * the Phase 0 preflight and the sudo prompt
 #    * the shell block written into the user's profile
 #    * post-install wiring for services and git integrations
 #
@@ -147,25 +147,46 @@ platform_preflight() {
             info "Some installs need administrator rights. You will be asked once."
             sudo -v || { error "sudo is required"; exit 3; }
         fi
-        # Keep the sudo timestamp fresh for the whole run.
-        while true; do sudo -n true; sleep 50; kill -0 "$$" 2>/dev/null || exit; done 2>/dev/null &
+        # No background keep-alive. The ticket from sudo -v lasts for sudo's own
+        # timeout, and each privileged command goes through run_sudo. Vendor
+        # installers drop the ticket before they run (see drop_sudo_ticket).
     fi
     info "Updating package lists..."
     DEBIAN_FRONTEND=noninteractive run_sudo apt-get update >/dev/null 2>&1 || true
     ensure_linux_repos
 }
 
-# Add an apt repository only if its signing key actually arrived. The previous
-# version wrote the .list file even when the key download failed, which leaves
-# apt permanently broken and never retries.
+# Succeeds only when the primary-key fingerprints in a key file are exactly the
+# expected set (space-separated). Extra or missing keys fail closed.
+apt_key_matches() {
+    local key_file="$1" expected="$2" actual
+    actual=$(gpg --batch --no-default-keyring --show-keys --with-colons "$key_file" 2>/dev/null \
+        | awk -F: '/^pub:/ { want = 1; next } want && /^fpr:/ { print $10; want = 0 }' \
+        | sort) || return 1
+    [[ -n "$actual" && "$actual" == "$(tr ' ' '\n' <<<"$expected" | sort)" ]]
+}
+
+# Add an apt repository only if its signing key arrived and matches the pinned
+# fingerprints. The previous version wrote the .list file even when the key
+# download failed, which leaves apt permanently broken and never retries.
 add_apt_repo() {
-    local name="$1" key_url="$2" list_path="$3" list_line="$4"
+    local name="$1" key_url="$2" list_path="$3" list_line="$4" expected_fprs="$5"
     local tmp keyring
     if [[ -f "$list_path" ]]; then return 0; fi
     tmp=$(mktemp) || { log_warn "could not create a temp file"; return 1; }
     if ! curl -fsSL "$key_url" -o "$tmp" 2>/dev/null || [[ ! -s "$tmp" ]]; then
         rm -f "$tmp"
         log_warn "could not fetch the $name signing key, repository skipped"
+        return 1
+    fi
+    if ! has_cmd gpg; then
+        rm -f "$tmp"
+        log_error "gpg is not installed, so the $name signing key cannot be verified; repository skipped"
+        return 1
+    fi
+    if ! apt_key_matches "$tmp" "$expected_fprs"; then
+        rm -f "$tmp"
+        log_error "the $name signing key does not match its pinned fingerprint; repository skipped"
         return 1
     fi
     keyring="/etc/apt/keyrings/${name}.gpg"
@@ -189,20 +210,25 @@ ensure_linux_repos() {
     arch=$(dpkg --print-architecture 2>/dev/null || printf 'amd64')
     codename=$(. /etc/os-release 2>/dev/null && printf '%s' "${VERSION_CODENAME:-stable}")
 
+    # Expected fingerprints were read from the keys these URLs served. GitHub CLI
+    # has two primary keys in its keyring (the older one and the rotated one).
     add_apt_repo "githubcli" \
         "https://cli.github.com/packages/githubcli-archive-keyring.gpg" \
         "/etc/apt/sources.list.d/github-cli.list" \
-        "deb [arch=${arch} signed-by=/etc/apt/keyrings/githubcli.gpg] https://cli.github.com/packages stable main"
+        "deb [arch=${arch} signed-by=/etc/apt/keyrings/githubcli.gpg] https://cli.github.com/packages stable main" \
+        "2C6106201985B60E6C7AC87323F3D4EA75716059 7F38BBB59D064DBCB3D84D725612B36462313325"
 
     add_apt_repo "kubernetes" \
         "https://pkgs.k8s.io/core:/stable:/v1.31/deb/Release.key" \
         "/etc/apt/sources.list.d/kubernetes.list" \
-        "deb [signed-by=/etc/apt/keyrings/kubernetes.gpg] https://pkgs.k8s.io/core:/stable:/v1.31/deb/ /"
+        "deb [signed-by=/etc/apt/keyrings/kubernetes.gpg] https://pkgs.k8s.io/core:/stable:/v1.31/deb/ /" \
+        "DE15B14486CD377B9E876E1A234654DA9A296436"
 
     add_apt_repo "hashicorp" \
         "https://apt.releases.hashicorp.com/gpg" \
         "/etc/apt/sources.list.d/hashicorp.list" \
-        "deb [signed-by=/etc/apt/keyrings/hashicorp.gpg] https://apt.releases.hashicorp.com ${codename} main"
+        "deb [signed-by=/etc/apt/keyrings/hashicorp.gpg] https://apt.releases.hashicorp.com ${codename} main" \
+        "D55C0D1AC78A8D8126CB631CFC9CA96ACA026560"
 
     DEBIAN_FRONTEND=noninteractive run_sudo apt-get update >/dev/null 2>&1 || true
 }
