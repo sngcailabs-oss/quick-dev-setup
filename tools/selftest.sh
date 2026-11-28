@@ -544,7 +544,7 @@ printf 'live=%s\n' "$(latest_python_version)"
 has_cmd() { [[ "$1" == "uv" ]] && return 1; command -v "$1" >/dev/null 2>&1; }
 printf 'offline=%s\n' "$(latest_python_version)"
 EOS
-python_catalog=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print(next(i["version"]["latest"] for p in d["phases"] for i in p["items"] if i["capability"]=="lang.python"))' "$root/catalog.json")
+python_catalog=$(python3 -B -c 'import json,sys;d=json.load(open(sys.argv[1]));print(next(i["version"]["latest"] for p in d["phases"] for i in p["items"] if i["capability"]=="lang.python"))' "$root/catalog.json")
 ROOT="$root" bash "$latesttest" >"$sandbox/latest-python.txt" 2>&1
 check "python latest skips pre-releases and uses uv's newest" "grep -qx 'live=9.9.9' '$sandbox/latest-python.txt'"
 check "python latest falls back to the catalog without uv" "grep -qx 'offline=$python_catalog' '$sandbox/latest-python.txt'"

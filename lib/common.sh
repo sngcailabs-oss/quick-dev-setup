@@ -386,7 +386,10 @@ ensure_jq() {
 }
 
 catalog_python_rows() {
-    python3 - "$CATALOG_FILE" "$1" <<'PY'
+    # -B keeps the fallback read-only: on macOS the system Python otherwise
+    # writes its stdlib bytecode cache into $HOME/Library/Caches/com.apple.python,
+    # which would make --audit and --dry-run leave state behind on a fresh host.
+    python3 -B - "$CATALOG_FILE" "$1" <<'PY'
 import json
 import sys
 

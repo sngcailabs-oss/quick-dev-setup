@@ -11,7 +11,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 catalog="$here/../catalog.json"
 
-exec python3 - "$catalog" <<'PY'
+exec python3 -B - "$catalog" <<'PY'
 import json
 import sys
 
