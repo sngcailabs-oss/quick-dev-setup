@@ -235,11 +235,15 @@ ensure_linux_repos() {
 
     azure_suite="$codename"
     case "$codename" in
-        noble|jammy|bookworm) ;;
+        # Suites Microsoft publishes (checked against the repository's dists
+        # index): use the running one, because a newer suite's package can need
+        # a newer libc than an older distribution has. Only a suite Microsoft
+        # has not published yet falls back to its own choice.
+        bookworm|bullseye|focal|jammy|noble) ;;
         *)
-            # Microsoft publishes azure-cli for the Debian and Ubuntu releases
-            # above, not for every newer suite. Its own installer falls back to
-            # bookworm on Debian and jammy on Ubuntu; match that here.
+            # Microsoft publishes azure-cli for the releases above, not for every
+            # newer suite. Its own installer falls back to bookworm on Debian and
+            # jammy on Ubuntu; match that here.
             if [[ "$os_id" == "debian" ]]; then azure_suite="bookworm"; else azure_suite="jammy"; fi
             ;;
     esac

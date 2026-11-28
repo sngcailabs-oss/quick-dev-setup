@@ -76,7 +76,7 @@ fi
 info()    { printf '%s\n' "${BLUE}i${NC}  $*"; }
 success() { printf '%s\n' "${GREEN}OK${NC}  $*"; }
 warn()    { printf '%s\n' "${YELLOW}!${NC}   $*"; }
-error()   { printf '%s\n' "${RED}X${NC}   $*"; }
+error()   { printf '%s\n' "${RED}X${NC}   $*"; [[ -n "${LOG_FILE:-}" ]] && log_error "$*"; return 0; }
 step()    { printf '%s\n' "${DIM}    $*${NC}"; }
 
 rule() {
@@ -246,13 +246,16 @@ isolate_cache_writes() {
     export UV_CACHE_DIR="$DRY_RUN_TMP/uv-cache"
     export HOMEBREW_CACHE="$DRY_RUN_TMP/homebrew-cache"
     export XDG_CACHE_HOME="$DRY_RUN_TMP/cache"
+    # npm writes debug logs under its cache directory even for `npm ls`; keep
+    # those out of $HOME so a read-only plan leaves nothing behind.
+    export npm_config_cache="$DRY_RUN_TMP/npm-cache"
     # STATE_DIR was resolved from XDG_STATE_HOME when this file was sourced, so
     # moving it only affects fnm's per-shell state, not devsetup's own state.
     export XDG_STATE_HOME="$DRY_RUN_TMP/state"
     if [[ ! -d "${FNM_DIR:-$HOME/.local/share/fnm}" ]]; then
         export FNM_DIR="$DRY_RUN_TMP/fnm"
     fi
-    mkdir -p "$UV_CACHE_DIR" "$HOMEBREW_CACHE" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
+    mkdir -p "$UV_CACHE_DIR" "$HOMEBREW_CACHE" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" "$npm_config_cache"
     # A read-only run never sets the run-tracking EXIT trap, so this one is the
     # only EXIT handler that can be installed.
     trap 'dry_run_cleanup' EXIT
@@ -793,6 +796,20 @@ validate_pin() {
         error "Invalid version '$ver' for $cap"
         return 1
     fi
+    case "$cap" in
+        lang.python)
+            if [[ ! "$ver" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+                error "Python pin must be a version such as 3.12 or 3.12.4 (got '$ver')"
+                return 1
+            fi
+            ;;
+        lang.node)
+            if [[ ! "$ver" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+                error "Node pin must be a version such as 22 or 22.14.0 (got '$ver')"
+                return 1
+            fi
+            ;;
+    esac
     if [[ "$cap" == "lang.java" && "$ver" != "lts" && ! "$ver" =~ ^[0-9]+$ ]]; then
         error "Java pin must be an LTS/GA major such as 21, 25 or 27 (or 'lts')"
         return 1
@@ -4036,9 +4053,18 @@ main() {
     if [[ "$READ_ONLY" == "1" ]]; then RUN_TRACK=0; fi
 
     # A phase run without a terminal cannot answer the confirmation. A dry run
-    # never asks, so it is allowed through without --yes. Do this before any
-    # catalog read or prerequisite install, so it cannot hang on a sudo/jq
-    # prompt.
+    # never asks, so it is allowed through without --yes. Validate the phase
+    # number first, so a typo reports the real problem instead of the missing
+    # terminal. Do this before any catalog read or prerequisite install, so it
+    # cannot hang on a sudo/jq prompt.
+    if [[ "$mode" == "phase" ]]; then
+        case "$phase_arg" in
+            ''|*[!0-9]*) error "Phase must be a number 0-11"; exit 1 ;;
+        esac
+        if (( phase_arg < 0 )) || (( phase_arg > 11 )); then
+            error "Phase must be between 0 and 11"; exit 1
+        fi
+    fi
     if [[ "$mode" == "phase" ]] && [[ ! -t 0 ]] && [[ "$ASSUME_YES" != "1" ]] && [[ "$DRY_RUN" != "1" ]]; then
         error "No terminal attached for --phase. Add --yes to run it unattended."
         exit 1

@@ -167,6 +167,9 @@ fi
 # the fingerprint it pins, or the policy silently stops describing what runs.
 repos_block=$(awk '/^ensure_linux_repos\(\)/{f=1} f{print} f&&/^}/{exit}' "$root/lib/platform-linux.sh")
 undocumented=""
+if [[ -z "$repos_block" ]]; then
+    bad "the apt repository block was found in lib/platform-linux.sh"
+else
 for url in $(printf '%s\n' "$repos_block" | sed -nE 's/^[[:space:]]*"(https:\/\/[^"]+)"[[:space:]]*\\$/\1/p'); do
     grep -qF "$url" "$root/SECURITY.md" || undocumented="$undocumented $url"
 done
@@ -174,6 +177,7 @@ for fp in $(printf '%s\n' "$repos_block" | grep -oE '[0-9A-F]{40}' | sort -u); d
     grep -qF "$fp" "$root/SECURITY.md" || undocumented="$undocumented $fp"
 done
 check "every apt repository URL and fingerprint is in SECURITY.md" "[ -z '$undocumented' ]"
+fi
 
 # ── fresh checkout ──────────────────────────────────────────────────────────
 # A clone must be runnable: the executable bit has to be in the git index, and
@@ -592,6 +596,11 @@ check "python pin installs the pinned version" "grep -q 'uv python install --def
 check "node pin installs the pinned version" "grep -q 'fnm install 22' '$sandbox/pin.txt'"
 "$script" --dry-run --yes --pin lang.java=21 --items lang.java >"$sandbox/pin.txt" 2>&1
 check "java pin installs the pinned major" "grep -qE 'openjdk[@-]21' '$sandbox/pin.txt'"
+"$script" --dry-run --yes --pin lang.python=not-a-version --items lang.python >"$sandbox/pin-bad.txt" 2>&1
+check "invalid python pin is rejected" "[ $? -eq 1 ]"
+check "invalid python pin is named" "grep -q 'Python pin must be a version' '$sandbox/pin-bad.txt'"
+"$script" --dry-run --yes --pin lang.node=lts --items lang.node >"$sandbox/pin-bad.txt" 2>&1
+check "invalid node pin is rejected" "[ $? -eq 1 ]"
 
 # Extra runtime versions are installed without changing the default.
 "$script" --dry-run --yes --items lang.python --extra lang.python=3.12 >"$sandbox/extra.txt" 2>&1
@@ -629,6 +638,14 @@ reset_state
 DEVSETUP_NO_JQ=1 "$script" --dry-run --yes --preset starter >"$sandbox/nojq.txt" 2>&1
 check "catalog read works without jq (python fallback)" "[ $? -eq 0 ]"
 check "python fallback prints phase headings" "grep -q 'Phase 1' '$sandbox/nojq.txt'"
+if [[ "$os_name" == "Darwin" ]]; then
+    pyhome="$sandbox/pyhome"
+    mkdir -p "$pyhome"
+    DEVSETUP_NO_JQ=1 HOME="$pyhome" "$script" --dry-run --yes --preset starter >"$sandbox/pyhome.txt" 2>&1
+    check "python fallback writes no bytecode cache" "[ ! -e '$pyhome/Library/Caches/com.apple.python' ]"
+else
+    skp "python bytecode cache isolation (not macOS)"
+fi
 
 # Phase 0 is still a valid explicit phase.
 reset_state
