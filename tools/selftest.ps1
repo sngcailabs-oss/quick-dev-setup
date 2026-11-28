@@ -91,6 +91,7 @@ else { Bad ("script parses without errors: " + $errors[0].Message) }
 $r = Invoke-DevSetup @{ Help = $true }
 Check '-Help exits 0' ($r.Code -eq 0)
 Check '-Help documents phases 0-11' ($r.Out -match '0-11')
+Check '-Help says -Export writes the profile' ($r.Out -match '-Export writes the requested profile')
 
 # jq is installed before the first catalog read, even for a read-only verb.
 if (-not (Get-Command jq -ErrorAction SilentlyContinue)) {
@@ -264,6 +265,15 @@ $env:DEVSETUP_SOURCE_ONLY = '1'
 $env:DEVSETUP_SOURCE_ONLY = '0'
 $Script:DryRun = $false
 
+# -DryRun -Update must report a rehearsal, never a completed update.
+$Script:DryRun = $true
+$out = (& { Write-UpdateResult -Count 2 -Failed 0 } 6>&1 | Out-String)
+Check 'dry-run update prints a rehearsal message' ($out -match 'would be updated')
+Check 'dry-run update never claims tools were updated' (-not ($out -match 'selected tool\(s\) updated\.'))
+$Script:DryRun = $false
+$out = (& { Write-UpdateResult -Count 2 -Failed 0 } 6>&1 | Out-String)
+Check 'real update reports tools updated' ($out -match 'selected tool\(s\) updated\.')
+
 # The printed commands are the contract; these run without the tools present.
 $revertCmds = @(Get-RevertCommand 'shell.ripgrep' 'winget' 'BurntSushi.ripgrep.MSVC')
 Check 'revert command for winget packages' ($revertCmds -contains 'winget uninstall --id BurntSushi.ripgrep.MSVC --exact --accept-source-agreements')
@@ -319,6 +329,22 @@ Check 'block idempotent: one end marker' ($ends -eq 1)
 Check 'block idempotent: body appears once' ($body -eq 1)
 Check 'user content preserved' ([bool]($content | Where-Object { $_ -match 'KEEP=1' }))
 Check 'backup taken before editing' ([bool](Get-ChildItem (Split-Path $tf) -Filter '.testrc.bak.*' -Force -ErrorAction SilentlyContinue))
+
+# ── data-stack image pins ───────────────────────────────────────────────────
+$Script:DryRun = $false
+Invoke-DataStack | Out-Null
+$dsCompose = Join-Path (Join-Path (Join-Path $env:USERPROFILE 'dev') 'data-stack') 'docker-compose.yml'
+Check 'data-stack compose is written' (Test-Path $dsCompose)
+$dsImages = @(Get-Content $dsCompose | Where-Object { $_ -match '^\s*image:' })
+Check 'postgres is pinned to a full version' ([bool]($dsImages -match 'postgres:16\.10-alpine'))
+Check 'mysql is pinned to a full version' ([bool]($dsImages -match 'mysql:8\.4\.6'))
+Check 'mariadb is pinned to a full version' ([bool]($dsImages -match 'mariadb:11\.4\.14'))
+Check 'redis is pinned to a full version' ([bool]($dsImages -match 'redis:7\.4\.2-alpine'))
+Check 'chroma is pinned to a full version' ([bool]($dsImages -match 'chromadb/chroma:1\.0\.20'))
+Check 'no data-stack image uses :latest' (-not ($dsImages -match ':latest'))
+$dsUnpinned = @($dsImages | Where-Object { $_ -notmatch ':[0-9]+\.[0-9]+(\.[0-9]+)?(-[A-Za-z0-9.-]+)?\s*$' })
+Check 'every data-stack image pins a version (no floating major)' ($dsUnpinned.Count -eq 0)
+if ($dsUnpinned.Count -gt 0) { Write-Host "        unpinned: $($dsUnpinned -join ', ')" -ForegroundColor Yellow }
 
 # ── import actually applies overrides ───────────────────────────────────────
 $prof = Join-Path $sandbox 'profile.tsv'

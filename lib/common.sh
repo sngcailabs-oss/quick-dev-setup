@@ -1453,7 +1453,7 @@ act_datastack() {
 # Stop: docker compose down      Wipe: docker compose down -v
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.10-alpine
     container_name: dev_postgres
     restart: unless-stopped
     ports: ["127.0.0.1:5432:5432"]
@@ -1469,7 +1469,7 @@ services:
       retries: 5
 
   mysql:
-    image: mysql:8.0.40
+    image: mysql:8.4.6
     container_name: dev_mysql
     restart: unless-stopped
     ports: ["127.0.0.1:3306:3306"]
@@ -1484,7 +1484,7 @@ services:
       retries: 5
 
   mariadb:
-    image: mariadb:11.4.4
+    image: mariadb:11.4.14
     container_name: dev_mariadb
     restart: unless-stopped
     ports: ["127.0.0.1:3307:3306"]
@@ -1511,7 +1511,7 @@ services:
       retries: 5
 
   chroma:
-    image: chromadb/chroma:0.5.20
+    image: chromadb/chroma:1.0.20
     container_name: dev_chroma
     restart: unless-stopped
     ports: ["127.0.0.1:8000:8000"]
@@ -2651,8 +2651,13 @@ run_update() {
 
     printf '\n'
     if (( failed == 0 )); then
-        success "All $count selected tool(s) updated."
-        log_run_end "update complete"
+        if [[ "$DRY_RUN" == "1" ]]; then
+            info "Dry run: all $count selected tool(s) would be updated; nothing was changed."
+            log_run_end "update rehearsal complete"
+        else
+            success "All $count selected tool(s) updated."
+            log_run_end "update complete"
+        fi
     else
         warn "$failed of $count could not be updated. See $LOG_FILE"
         log_run_end "update finished with failures"
@@ -3641,8 +3646,10 @@ USAGE
   $PROG -h, --help           this text
 
 READ-ONLY MODES
-  --help, --version, --audit, --selfcheck, --status, --project, --export,
+  --help, --version, --audit, --selfcheck, --status, --project,
   --revert-plan and --dry-run never create state, a log or a profile.
+  --export writes the requested profile file (the default profile lives under
+  the state directory); with --dry-run it writes nothing.
   jq is installed first if it is missing, because catalog.json needs it.
 
 PRESETS

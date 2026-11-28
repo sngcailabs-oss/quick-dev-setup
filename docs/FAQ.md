@@ -14,9 +14,11 @@ exactly what it would do.
 
 ## Does it need `sudo`?
 
-Not for the run itself. It refuses to run as root and elevates only where a
-package manager requires it: Homebrew on macOS, `apt`/`snap` on Linux and WSL.
-You are asked for your password at most once, at the start.
+Not for the run itself. It refuses to run as root and elevates per command only
+where a package manager requires it: Homebrew on macOS, `apt`/`snap` on Linux
+and WSL. It never opens a root shell and keeps no background sudo ticket. Vendor
+installers clear the cached ticket, so a later `apt` step may ask again.
+`--yes` answers the script's own prompts; it does not type a password for you.
 
 ## Can I run it more than once?
 
@@ -67,9 +69,10 @@ macOS applies on Linux or Windows, and each platform resolves its own package.
 ## Why is the command called `devsetup`?
 
 `devsetup` is the established command name and `DEVSETUP_*` names the state
-directory and environment variables. The public entrypoint is
-`./quick-dev-setup.sh`; `./devsetup.sh` remains as a compatibility dispatcher.
-Renaming the command is not part of the 1.0 release.
+directory and environment variables. A fresh clone has no installed binary, so
+run `./quick-dev-setup.sh` from the repository root; `./devsetup.sh` remains as
+a compatibility dispatcher. Renaming the command is not part of the 1.0
+release.
 
 ## How do I add a tool to the catalog?
 

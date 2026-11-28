@@ -33,9 +33,10 @@ uninstalls anything and it never edits your dotfiles outside a marked block.
 
 ### See it
 
-A 23-second terminal demo: **[docs/demo.cast](docs/demo.cast)**. It records a dry
+A 25-second terminal demo: **[docs/demo.cast](docs/demo.cast)**. It records a dry
 run of `./quick-dev-setup.sh --dry-run --phase 1`, showing the phase screen and
-the plan it would apply. Replay it with `asciinema play docs/demo.cast`.
+the plan it would apply, then exits without an install prompt. Replay it with
+`asciinema play docs/demo.cast`.
 
 The [setup guide](setup-guide.md#what-a-run-looks-like) walks through a full run:
 the menu, the phase screen, and the end-of-run summary.
@@ -56,10 +57,14 @@ So the tool is built around four questions:
 
 | You ask | Command |
 |---|---|
-| "Get me working, I don't know what I need" | `devsetup` |
-| "What do I have, what's missing?" | `devsetup --audit` |
-| "Same setup on my next machine" | `devsetup --export` / `--import` |
-| "Is this repo runnable here?" | `devsetup --project` |
+| "Get me working, I don't know what I need" | `./quick-dev-setup.sh` |
+| "What do I have, what's missing?" | `./quick-dev-setup.sh --audit` |
+| "Same setup on my next machine" | `./quick-dev-setup.sh --export` / `--import` |
+| "Is this repo runnable here?" | `./quick-dev-setup.sh --project` |
+
+A fresh clone has no installed `devsetup` binary. Run these from the repository
+root; the shorter `devsetup` form applies only after you put the script on your
+`PATH` yourself.
 
 ---
 
@@ -92,7 +97,9 @@ cd quick-dev-setup
 `./devsetup.sh` is kept as a compatibility dispatcher and behaves the same.
 
 Debian and Ubuntu. Adds the GitHub CLI, Kubernetes and HashiCorp apt repositories
-itself, and asks for your sudo password once.
+itself, and elevates per command with `sudo` only where a package manager needs
+it — it never runs a root shell and keeps no background sudo ticket. A vendor
+installer clears the cached ticket, so a later `apt` step may ask again.
 
 **Windows**
 
@@ -128,6 +135,10 @@ log, no profile, no shell edit. To rehearse one group of tools:
 ```sh
 ./devsetup.sh --dry-run --yes --items shell.tree,shell.ripgrep
 ```
+
+`--yes` answers devsetup's own prompts (use the preset as-is, skip the install
+confirmation); it does not type a `sudo` password for you. If a package manager
+asks for one, the prompt waits for you at the terminal.
 
 ---
 

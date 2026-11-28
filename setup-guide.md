@@ -49,10 +49,14 @@ This setup is built around four verbs:
 
 | Verb | Command | Answers |
 |---|---|---|
-| **setup** | `devsetup` | "get me working, I don't know what I need" |
-| **doctor** | `devsetup --audit` | "what's installed, what's missing" |
-| **profile** | `devsetup --export` | "same setup on my next machine" |
-| **project** | `devsetup --project` | "is this repo runnable here" |
+| **setup** | `./quick-dev-setup.sh` | "get me working, I don't know what I need" |
+| **doctor** | `./quick-dev-setup.sh --audit` | "what's installed, what's missing" |
+| **profile** | `./quick-dev-setup.sh --export` | "same setup on my next machine" |
+| **project** | `./quick-dev-setup.sh --project` | "is this repo runnable here" |
+
+A fresh clone has no installed `devsetup` binary; run the commands from the
+repository root. The shorter `devsetup` form applies only after you put the
+script on your `PATH` yourself.
 
 Everything is selective, idempotent, and resumable.
 
@@ -71,10 +75,11 @@ file, so a profile written on a Mac can be applied on Linux or Windows.
 The platform layer is split because the shells, package managers and profile
 files genuinely differ. The catalog and UI are **not** forked: `catalog.json`
 is the only copy of the item data, and both scripts read it. Bash prefers
-`jq` and installs it at startup when missing (Homebrew on macOS, `apt`/`snap`
-on Linux, `winget` on Windows). Read-only and dry-run commands use an existing
-`jq` or `python3` instead of starting a system setup; `python3` is also the
-fallback when the install cannot complete. `--help`, `--version` and `--reset`
+`jq` and tries to install it at startup when missing (Homebrew on macOS,
+`apt`/`snap` on Linux, `winget` on Windows). Read-only and dry-run commands try
+that same install, but never start Homebrew, Xcode or `apt` from scratch; if the
+install cannot complete they fall back to `python3`, and stop with an actionable
+message if neither reader is available. `--help`, `--version` and `--reset`
 never install anything.
 
 ---
@@ -101,7 +106,10 @@ chmod +x quick-dev-setup.sh devsetup.sh devsetup-macos.sh devsetup-linux.sh
 # or: ./devsetup-linux.sh
 ```
 
-Supports Debian and Ubuntu. Adds the GitHub CLI, Kubernetes and HashiCorp apt repositories itself. You are asked for your sudo password **once**, at the start.
+Supports Debian and Ubuntu. Adds the GitHub CLI, Kubernetes and HashiCorp apt
+repositories itself. It elevates per command with `sudo` only where a package
+manager needs it: no root shell, no background sudo keep-alive. A vendor
+installer clears the cached ticket, so a later `apt` step may ask again.
 
 ### Windows
 
@@ -421,10 +429,10 @@ Python, Node and Java default to the latest stable/latest LTS. Pin one when a
 project needs a specific release:
 
 ```sh
-devsetup --pin lang.python=3.12
-devsetup --pin lang.node=22
-devsetup --pin lang.java=21
-devsetup --pin lang.python=3.12,lang.node=22
+./quick-dev-setup.sh --pin lang.python=3.12
+./quick-dev-setup.sh --pin lang.node=22
+./quick-dev-setup.sh --pin lang.java=21
+./quick-dev-setup.sh --pin lang.python=3.12,lang.node=22
 ```
 
 Pins are saved in the state file and written to exported profiles. A normal
@@ -436,7 +444,7 @@ To keep more than one version of a runtime, answer yes to
 `Add another <name> version?` or pass:
 
 ```sh
-devsetup --extra lang.python=3.12 --extra lang.node=22
+./quick-dev-setup.sh --extra lang.python=3.12 --extra lang.node=22
 ```
 
 The main version stays the default; extra versions are installed alongside it.
@@ -446,7 +454,7 @@ next to the catalog's latest/stable values so you can add or refresh them.
 ### Adding a tool to the catalog
 
 ```sh
-devsetup --add tree
+./quick-dev-setup.sh --add tree
 ```
 
 This searches the current OS package manager, shows matches, and prefills the
@@ -606,7 +614,7 @@ default, with tier `3` and `multiple_versions: false`.
 
 Exit codes: `0` done · `1` something failed to install · `3` prerequisites missing ·
 `4` a project's requirements are missing (from `--project`). The exit code is real:
-a run with failures exits non-zero, so `devsetup --project && make dev` behaves.
+a run with failures exits non-zero, so `./quick-dev-setup.sh --project && make dev` behaves.
 
 Useful combinations:
 
@@ -618,6 +626,11 @@ Useful combinations:
 ./devsetup.sh --dry-run --yes --items shell.tree,shell.ripgrep
 ./devsetup.sh --phase 1 --yes --items shell.tree,shell.ripgrep
 ```
+
+`--yes` answers devsetup's own prompts: it uses the preset as-is and skips the
+install confirmation. It does **not** type a `sudo` password. An elevation
+prompt still waits for you at the terminal, and an unattended run fails rather
+than guessing.
 
 On Windows the equivalent rehearsal and install are:
 
@@ -840,7 +853,7 @@ That is "already installed". The script treats it as success.
 
 After the run:
 
-- [ ] `devsetup --audit` shows nothing missing that you wanted
+- [ ] `./quick-dev-setup.sh --audit` shows nothing missing that you wanted
 - [ ] `source ~/.zshrc` works with no errors
 - [ ] `node -v` → latest LTS (installed by fnm)
 - [ ] `python3 -V` → latest stable (installed by uv with `--default`)

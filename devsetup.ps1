@@ -975,7 +975,7 @@ function Invoke-DataStack {
 # Local dev data stack. Start:  docker compose up -d
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.10-alpine
     container_name: dev_postgres
     restart: unless-stopped
     ports: ["127.0.0.1:5432:5432"]
@@ -990,7 +990,7 @@ services:
       timeout: 5s
       retries: 5
   mysql:
-    image: mysql:8.0.40
+    image: mysql:8.4.6
     container_name: dev_mysql
     restart: unless-stopped
     ports: ["127.0.0.1:3306:3306"]
@@ -999,7 +999,7 @@ services:
       MYSQL_DATABASE: dev_db
     volumes: [mysql_data:/var/lib/mysql]
   mariadb:
-    image: mariadb:11.4.4
+    image: mariadb:11.4.14
     container_name: dev_mariadb
     restart: unless-stopped
     ports: ["127.0.0.1:3307:3306"]
@@ -1014,7 +1014,7 @@ services:
     ports: ["127.0.0.1:6379:6379"]
     volumes: [redis_data:/data]
   chroma:
-    image: chromadb/chroma:0.5.20
+    image: chromadb/chroma:1.0.20
     container_name: dev_chroma
     restart: unless-stopped
     ports: ["127.0.0.1:8000:8000"]
@@ -1536,6 +1536,19 @@ function Update-Capability {
     }
 }
 
+function Write-UpdateResult {
+    param([int]$Count, [int]$Failed)
+    if ($Failed -eq 0) {
+        if ($Script:DryRun) {
+            Info "Dry run: all $Count selected tool(s) would be updated; nothing was changed."
+        }
+        else {
+            Success "All $Count selected tool(s) updated."
+        }
+    }
+    else { Warn "$Failed of $Count could not be updated." }
+}
+
 function Invoke-UpdateMode {
     Info 'Checking what is installed...'
     $items = Build-UpdateList
@@ -1585,8 +1598,7 @@ function Invoke-UpdateMode {
     }
 
     Write-Host ''
-    if ($failed -eq 0) { Success "All $($chosen.Count) selected tool(s) updated." }
-    else { Warn "$failed of $($chosen.Count) could not be updated." }
+    Write-UpdateResult -Count $chosen.Count -Failed $failed
     Write-Host ''
     return $failed
 }
@@ -2855,6 +2867,11 @@ USAGE
 DEPENDENCIES
   jq is installed at startup when missing (winget install jqlang.jq), so the
   same machine is ready for the Bash entrypoints. -Help and -Reset stay offline.
+
+READ-ONLY MODES
+  -Help, -Audit, -Status, -Project, -RevertPlan and -DryRun never create state,
+  a log or a profile. -Export writes the requested profile file (the default
+  profile lives under the state directory); with -DryRun it writes nothing.
 
 PRESETS
   starter    ~3.5 GB   essentials only

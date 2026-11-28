@@ -151,6 +151,7 @@ done
 check "bash -n on every entrypoint and library" "[ $syntax_ok -eq 1 ]"
 
 run --help;      check "--help exits 0"                    "[ $? -eq 0 ]"
+check "--help says --export writes the profile" "grep -qF -- '--export writes the requested profile' '$sandbox/out.txt'"
 run --version;   check "--version reports 1.0.0"           "grep -q '1\.0\.0' '$sandbox/out.txt'"
 run --selfcheck; check "--selfcheck passes"                "[ $? -eq 0 ]"
 
@@ -717,11 +718,33 @@ EOS
 HOME="$ds_home" ROOT="$root" bash "$ds_test" >/dev/null 2>&1
 ds_compose="$ds_home/developer/data-stack/docker-compose.yml"
 check "data-stack compose is written" "[ -f '$ds_compose' ]"
-check "mysql is pinned to a full version" "grep -q 'image: mysql:8.0.40' '$ds_compose'"
-check "mariadb is pinned to a full version" "grep -q 'image: mariadb:11.4.4' '$ds_compose'"
+check "postgres is pinned to a full version" "grep -q 'image: postgres:16.10-alpine' '$ds_compose'"
+check "mysql is pinned to a full version" "grep -q 'image: mysql:8.4.6' '$ds_compose'"
+check "mariadb is pinned to a full version" "grep -q 'image: mariadb:11.4.14' '$ds_compose'"
 check "redis is pinned to a full version" "grep -q 'image: redis:7.4.2-alpine' '$ds_compose'"
-check "chroma is pinned to a full version" "grep -q 'image: chromadb/chroma:0.5.20' '$ds_compose'"
+check "chroma is pinned to a full version" "grep -q 'image: chromadb/chroma:1.0.20' '$ds_compose'"
 check "no data-stack image uses :latest" "! grep -q 'image: .*:latest' '$ds_compose'"
+# A floating tag is one numeric component or fewer (postgres:16-alpine);
+# every current pin is x.y or x.y.z, optionally with a suffix.
+ds_unpinned=$(grep -E '^[[:space:]]*image:' "$ds_compose" \
+    | grep -vE ':[0-9]+\.[0-9]+(\.[0-9]+)?(-[A-Za-z0-9.-]+)?$' || true)
+check "every data-stack image pins a version (no floating major)" "[ -z '$ds_unpinned' ]"
+
+# ── update rehearsal ────────────────────────────────────────────────────────
+# --update --dry-run must show a rehearsal, never claim the update happened.
+# A fake `tree` command satisfies shell.tree's install check, so the update
+# screen has an item to plan.
+updbin="$sandbox/updbin"
+mkdir -p "$updbin"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$updbin/tree"
+chmod +x "$updbin/tree"
+reset_state
+printf 'all\n\n' | PATH="$updbin:$PATH" \
+    "$script" --dry-run --update --yes >"$sandbox/update-dry.txt" 2>&1
+check "dry-run update prints a rehearsal message" \
+      "grep -q 'would be updated' '$sandbox/update-dry.txt'"
+check "dry-run update never claims tools were updated" \
+      "! grep -qE 'selected tool\\(s\\) updated\\.' '$sandbox/update-dry.txt'"
 
 # ── preset escalation ───────────────────────────────────────────────────────
 printf 'PHASE_0=DONE\nPHASE_4=DONE\nPRESET=standard\n' > "$STATEF"

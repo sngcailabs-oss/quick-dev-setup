@@ -29,9 +29,11 @@ xcbeautify) are marked as macOS-only in the catalog and are skipped elsewhere.
 ## Linux
 
 Debian and Ubuntu are supported. The Linux layer adds the GitHub CLI, Kubernetes
-and HashiCorp `apt` repositories and asks for your `sudo` password once, at the
-start. `snap`-based items require `snapd`; the script reports a missing `snap`
-rather than installing it silently.
+and HashiCorp `apt` repositories itself. It elevates per command with `sudo`
+only where a package manager needs it: it never runs a root shell and keeps no
+background sudo ticket. A vendor installer clears the cached ticket, so a later
+`apt` step may ask again. `snap`-based items require `snapd`; the script reports
+a missing `snap` rather than installing it silently.
 
 ## Windows
 
@@ -52,7 +54,7 @@ distribution you intend to use:
 - [ ] `wsl -l -v` shows the distribution on version `2`.
 - [ ] Inside WSL, `cat /etc/os-release` shows Ubuntu (or Debian) and `uname -r`
       shows a WSL kernel.
-- [ ] `sudo -v` succeeds, so the one-time `apt`/`snap` elevation can run.
+- [ ] `sudo -v` succeeds, so the per-command `apt`/`snap` elevation can run.
 - [ ] Network access works: `curl -I https://github.com` and `apt-get update`
       both succeed.
 - [ ] Clone the repository inside the WSL filesystem (for example

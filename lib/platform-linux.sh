@@ -144,7 +144,7 @@ platform_preflight() {
                 error "Run this from a terminal, or configure passwordless sudo."
                 exit 3
             fi
-            info "Some installs need administrator rights. You will be asked once."
+            info "Some installs need administrator rights. You may be asked when a package-manager step needs it."
             sudo -v || { error "sudo is required"; exit 3; }
         fi
         # No background keep-alive. The ticket from sudo -v lasts for sudo's own
@@ -171,7 +171,7 @@ apt_key_matches() {
 # download failed, which leaves apt permanently broken and never retries.
 add_apt_repo() {
     local name="$1" key_url="$2" list_path="$3" list_line="$4" expected_fprs="$5"
-    local tmp keyring
+    local tmp bin keyring
     if [[ -f "$list_path" ]]; then return 0; fi
     tmp=$(mktemp) || { log_warn "could not create a temp file"; return 1; }
     if ! curl -fsSL "$key_url" -o "$tmp" 2>/dev/null || [[ ! -s "$tmp" ]]; then
@@ -190,13 +190,29 @@ add_apt_repo() {
         return 1
     fi
     keyring="/etc/apt/keyrings/${name}.gpg"
+    bin=$(mktemp) || { rm -f "$tmp"; log_warn "could not create a temp file"; return 1; }
+    # apt's signed-by needs a binary keyring. ASCII-armored keys are converted
+    # from the verified bytes; binary keys are installed as they are.
+    if grep -q -- '^-----BEGIN PGP PUBLIC KEY BLOCK-----' "$tmp"; then
+        if ! gpg --batch --yes --dearmor -o "$bin" "$tmp" >/dev/null 2>&1 || [[ ! -s "$bin" ]]; then
+            rm -f "$tmp" "$bin"
+            log_error "could not convert the $name signing key to a binary keyring; repository skipped"
+            return 1
+        fi
+    else
+        if ! cat "$tmp" > "$bin" || [[ ! -s "$bin" ]]; then
+            rm -f "$tmp" "$bin"
+            log_error "could not prepare the $name signing key; repository skipped"
+            return 1
+        fi
+    fi
     run_sudo mkdir -p /etc/apt/keyrings
-    if ! run_sudo install -m 0644 "$tmp" "$keyring"; then
-        rm -f "$tmp"
+    if ! run_sudo install -m 0644 "$bin" "$keyring"; then
+        rm -f "$tmp" "$bin"
         log_warn "could not install the $name signing key"
         return 1
     fi
-    rm -f "$tmp"
+    rm -f "$tmp" "$bin"
     if printf '%s\n' "$list_line" | run_sudo tee "$list_path" >/dev/null; then
         log_success "$name apt repository added"
         return 0
@@ -219,9 +235,9 @@ ensure_linux_repos() {
         "2C6106201985B60E6C7AC87323F3D4EA75716059 7F38BBB59D064DBCB3D84D725612B36462313325"
 
     add_apt_repo "kubernetes" \
-        "https://pkgs.k8s.io/core:/stable:/v1.31/deb/Release.key" \
+        "https://pkgs.k8s.io/core:/stable:/v1.34/deb/Release.key" \
         "/etc/apt/sources.list.d/kubernetes.list" \
-        "deb [signed-by=/etc/apt/keyrings/kubernetes.gpg] https://pkgs.k8s.io/core:/stable:/v1.31/deb/ /" \
+        "deb [signed-by=/etc/apt/keyrings/kubernetes.gpg] https://pkgs.k8s.io/core:/stable:/v1.34/deb/ /" \
         "DE15B14486CD377B9E876E1A234654DA9A296436"
 
     add_apt_repo "hashicorp" \

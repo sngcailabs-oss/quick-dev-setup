@@ -54,7 +54,7 @@ install of the same tools would:
 | Running the whole thing as root | Refuses when `id -u` is 0; elevates only per-command |
 | Sudo ticket kept alive | No background keep-alive. The preflight runs `sudo -v` once, each privileged command goes through `run_sudo`, and vendor installers drop the ticket first (see [Privilege and sudo](#privilege-and-sudo)) |
 | Unattended "yes" from a pipe | `confirm` fails closed when stdin is not a terminal and `--yes` was not passed |
-| Mutable installer URLs | Vendor installers come from release tags or commit SHAs, not branches. Tags can be moved by the upstream repository, so a tag is a stronger pin than a branch, not an immutable one. The vendor installers that cannot be pinned are listed below with a pinned artifact instead |
+| Mutable installer URLs | Most vendor installers come from release tags or commit SHAs, not branches. Tags can be moved by the upstream repository, so a tag is a stronger pin than a branch, not an immutable one. Bun and flyctl are the exception: their installer scripts come from mutable URLs, and only the binary version is pinned (see [Exceptions](#exceptions-remote-fetches-that-are-not-pinned)) |
 | Repo-hosted installers | Resolve a **release tag** via the GitHub API and record it; the install fails loudly rather than falling back to a branch. The lookup is trust on first use (see below) |
 | A vendor script changing under a pin | A commit SHA does not move. A tag can be re-pointed upstream, and devsetup does not compare installer content against a stored hash, so a changed tag is not detected automatically; a release has to review the upstream change before it moves a pin |
 | Corrupted direct download | The Chrome `.deb` is checked against the sha256 in Google's apt `Packages` index; an unreadable index or a mismatch fails closed. Both files come from `dl.google.com` over HTTPS, so this detects corruption and mismatches, not a substituted or compromised CDN (see below) |
@@ -72,9 +72,10 @@ plan is reviewable before execution.
 ## Privilege and sudo
 
 devsetup does not run as root. It refuses when `id -u` is 0, and each command that
-needs root runs through `sudo` by itself. On Linux, the preflight asks for the
-password once with `sudo -v`, and stops if sudo needs a password with no terminal
-attached.
+needs root runs through `sudo` by itself. On Linux, the preflight asks with
+`sudo -v` when a package-manager step needs it, and stops if sudo needs a
+password with no terminal attached. Later steps may ask again after a vendor
+installer drops the ticket.
 
 - There is no background keep-alive. An earlier version ran a loop that refreshed
   the sudo ticket for the whole run, which kept root available between phases. That
@@ -96,15 +97,23 @@ when that set matches the fingerprints pinned in `lib/platform-linux.sh`. The
 `.list` file that makes apt use the repository is written after the check, so a
 mismatch leaves apt unchanged.
 
-- The installed file is the file that was checked. There is no second download
-  between verification and install.
+- The installed keyring is made from the file that was checked. There is no second
+  download between verification and install. An ASCII-armored key is converted to a
+  binary keyring with `gpg --dearmor` before it is installed as
+  `/etc/apt/keyrings/<name>.gpg`; if the conversion fails, that repository is
+  skipped. A binary key is installed unchanged.
 - A mismatch, or a key with an extra or missing primary key, skips that repository
   and logs an error. The other repositories still run.
 - If `gpg` is not installed, no key is verified and no repository is added. On a
   minimal image, install `gnupg` first.
 - The pins were read from the keys these URLs served on 2026-11-29. The GitHub CLI
   keyring has two primary keys (an older one and a rotated one), and both are
-  pinned. The Kubernetes pin is for the v1.31 repository line in its URL.
+  pinned. The Kubernetes pin is for the v1.34 repository line in its URL. The v1.34
+  key served on that date is byte-for-byte the v1.31 key, so its fingerprint did not
+  change.
+- A repository whose `.list` file already exists is not touched again. A machine
+  set up by an earlier version keeps the Kubernetes v1.31 line and any keyring written
+  before this change until those files are removed or updated by hand.
 - A vendor key rotation makes that repository skip until a release reviews the
   rotation and moves the pin. That is intended: a rotated key is not trusted by
   default.
@@ -129,11 +138,11 @@ here with its disposition.
 | npm globals: `pnpm`, `typescript`, `ts-node`, `@anthropic-ai/claude-code`, `@openai/codex`, `opencode-ai`, `@github/copilot` (`npm-g`) | Phase 4 tools | **Exception** — unpinned: `npm install -g <package>` takes the registry's current version. See below |
 | Ollama tags: `qwen2.5-coder:7b`, `llama3.2`, `nomic-embed-text` (`ollama-model`) | Phase 8 models | **Exception** — mutable tags pulled at run time. See below |
 | `uv python install --default` and `fnm install --lts` | Latest Python and Node.js LTS | **Exception** — the newest stable or LTS release is taken at run time. See below |
-| `https://bun.sh/install` | Bun (Linux) | **Exception** — pinned artifact instead; see below |
-| `https://fly.io/install.sh` | flyctl (Linux) | **Exception** — pinned artifact instead; see below |
+| `https://bun.sh/install` | Bun (Linux) | **Exception** — the script is not pinned. It is passed `bun-v1.4.5` as its version argument; see [Exceptions](#exceptions-remote-fetches-that-are-not-pinned) |
+| `https://fly.io/install.sh` | flyctl (Linux) | **Exception** — the script is not pinned. It is passed `v0.5.19` as its version argument; see [Exceptions](#exceptions-remote-fetches-that-are-not-pinned) |
 | `https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb` | Chrome (Linux) | **Exception** — checksum verification instead; see below |
 | `https://cli.github.com/packages/githubcli-archive-keyring.gpg` | GitHub CLI apt repository (Linux) | Signing key checked against pinned fingerprints `2C6106201985B60E6C7AC87323F3D4EA75716059` and `7F38BBB59D064DBCB3D84D725612B36462313325` (the two primary keys in the vendor's keyring). A mismatch skips the repository. See [Apt signing keys](#apt-signing-keys) |
-| `https://pkgs.k8s.io/core:/stable:/v1.31/deb/Release.key` | Kubernetes apt repository (Linux) | Signing key checked against pinned fingerprint `DE15B14486CD377B9E876E1A234654DA9A296436`. A mismatch skips the repository. See [Apt signing keys](#apt-signing-keys) |
+| `https://pkgs.k8s.io/core:/stable:/v1.34/deb/Release.key` | Kubernetes apt repository (Linux) | Signing key checked against pinned fingerprint `DE15B14486CD377B9E876E1A234654DA9A296436`. A mismatch skips the repository. See [Apt signing keys](#apt-signing-keys) |
 | `https://apt.releases.hashicorp.com/gpg` | HashiCorp apt repository (Linux) | Signing key checked against pinned fingerprint `D55C0D1AC78A8D8126CB631CFC9CA96ACA026560`. A mismatch skips the repository. See [Apt signing keys](#apt-signing-keys) |
 | `https://endoflife.date/api/*.json` | Version prompts and `--self-update` | Read-only version feed. It changes which version is offered, not the code that runs |
 
@@ -149,10 +158,12 @@ fetched or executed.
 | Ollama models (`ollama-model`) | `ollama pull` resolves a mutable tag, and a publisher can re-push a tag | The model is pulled by name; devsetup records neither a digest nor a version |
 | lazydocker (`script-tag`) | The installer is fetched from the latest GitHub release at install time. Nothing pins that tag or the script's content | The tag used is written to the state file, so you can see which release you trusted. The first install trusts whatever release is latest at that moment |
 | uv Python and fnm Node.js (`uv-py`, `fnm-node`) | `uv python install --default` and `fnm install --lts` take the newest stable or LTS build when the run happens | `--pin` selects a version line (for example `3.12`); the exact build still comes from upstream at install time |
+| Bun installer script (`https://bun.sh/install`, Linux) | The script is served from a mutable URL and piped to `bash`. Its content is not pinned or hashed | The binary version is pinned: devsetup passes `bun-v1.4.5`, and the script downloads that GitHub release asset. A change to the script itself is not detected |
+| flyctl installer script (`https://fly.io/install.sh`, Linux) | The script is served from a mutable URL and piped to `bash`. Its content is not pinned or hashed | The binary version is pinned: devsetup passes `v0.5.19`, and the script asks `api.fly.io` for the download URL of that version. The download is not checked against a stored hash |
 
-For the npm, Ollama, lazydocker and runtime rows, `--dry-run` prints what each
-step would run before anything executes. If you need a fixed version, install it
-yourself and leave that item unticked.
+For the npm, Ollama, lazydocker, runtime, Bun and flyctl rows, `--dry-run` prints
+what each step would run before anything executes. If you need a fixed version,
+install it yourself and leave that item unticked.
 
 ### Notes on the pinned rows
 
@@ -168,18 +179,35 @@ tag is not a content hash.
 ## Data stack images
 
 devsetup writes a `docker compose` file for the local databases in
-`~/developer/data-stack`. Its images use full version tags:
+`~/developer/data-stack`. Every service image uses a full version tag, so a
+rebuild does not follow a new major release and no service uses `:latest`:
 
 | Image | Tag |
 |---|---|
-| `mysql` | `8.0.40` |
-| `mariadb` | `11.4.4` |
+| `postgres` | `16.10-alpine` |
+| `mysql` | `8.4.6` |
+| `mariadb` | `11.4.14` |
 | `redis` | `7.4.2-alpine` |
-| `chromadb/chroma` | `0.5.20` |
+| `chromadb/chroma` | `1.0.20` |
 
 These are version tags, not digests. An image owner can re-push a tag, so the pin
 is only as strong as the registry's tag protection. devsetup does not check digests.
 The services bind to `127.0.0.1` (see the mitigations table).
+
+The compose file uses fixed, well-known credentials. They are local-only defaults,
+not random per-machine secrets, and anyone who reads this repository knows them:
+
+| Service | Credentials in the compose file |
+|---|---|
+| PostgreSQL | user `dev_user`, password `dev_password`, database `dev_database` |
+| MySQL | user `root`, password `root_password`, database `dev_db` |
+| MariaDB | user `root`, password `root_password`, database `maria_db` |
+| Redis | no password |
+| Chroma | no authentication |
+
+Do not reuse these passwords for anything else, and do not change the port bindings
+to expose a service beyond `127.0.0.1`: a service that binds to a LAN address with
+these defaults is open to anyone on that network.
 
 ## CI and development tools
 
