@@ -222,6 +222,52 @@ check "dry run does not create the state directory" "[ ! -e '$DEVSETUP_STATE_DIR
 check "dry run does not create a log" "! grep -q 'command not found\|unbound variable' '$sandbox/inert.txt'"
 mkdir -p "$DEVSETUP_STATE_DIR"; reset_state
 
+# A dry run must not leave fnm/uv/Homebrew caches behind in the real home. The
+# shims below honour the same environment variables the real tools do, so this
+# fails if the rehearsal stops redirecting them.
+cachebin="$sandbox/cachebin"
+cachehome="$sandbox/cache-home"
+cachedir="$sandbox/cache-state"
+mkdir -p "$cachebin" "$cachehome" "$cachedir"
+printf 'PHASE_0=DONE\n' > "$cachedir/state"
+cat > "$cachebin/uv" <<'SH'
+#!/usr/bin/env bash
+mkdir -p "${UV_CACHE_DIR:-$HOME/.cache/uv}"
+case "$1 $2" in
+    "python list"|"python dir"|"python find") exit 0 ;;
+esac
+exit 0
+SH
+cat > "$cachebin/fnm" <<'SH'
+#!/usr/bin/env bash
+mkdir -p "${FNM_DIR:-$HOME/.local/share/fnm}/node-versions"
+case "$1" in
+    env) mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/fnm_multishells/fake"; exit 0 ;;
+    list|install|default) exit 0 ;;
+esac
+exit 0
+SH
+cat > "$cachebin/brew" <<'SH'
+#!/usr/bin/env bash
+mkdir -p "${HOMEBREW_CACHE:-$HOME/Library/Caches/Homebrew}"
+case "$1" in
+    list) exit 1 ;;
+esac
+exit 0
+SH
+chmod +x "$cachebin/uv" "$cachebin/fnm" "$cachebin/brew"
+HOME="$cachehome" DEVSETUP_STATE_DIR="$cachedir" PATH="$cachebin:$PATH" \
+    "$script" --dry-run --yes --preset starter >"$sandbox/cache-dry.txt" 2>&1
+check "dry run still shows the plan with isolated caches" "grep -q 'Phase 1' '$sandbox/cache-dry.txt'"
+check "dry run leaves no uv cache in HOME" "[ ! -e '$cachehome/.cache/uv' ]"
+check "dry run leaves no fnm install in HOME" "[ ! -e '$cachehome/.local/share/fnm' ]"
+check "dry run leaves no fnm multishell in HOME" "[ ! -e '$cachehome/.local/state/fnm_multishells' ]"
+if [[ "$os_name" == "Darwin" ]]; then
+    check "dry run leaves no Homebrew cache in HOME" "[ ! -e '$cachehome/Library/Caches/Homebrew' ]"
+else
+    skp "Homebrew cache isolation (not macOS)"
+fi
+
 # Read-only verbs must not create state or a log either.
 rm -rf "$DEVSETUP_STATE_DIR"
 for verb in --help --version --status --selfcheck; do
@@ -354,6 +400,39 @@ check "--revert-plan exits 0" "[ $? -eq 0 ]"
 check "--revert-plan prints a heading" "grep -q 'Revert plan' '$sandbox/out.txt'"
 check "--revert-plan says it removes nothing" "grep -q 'Nothing is removed' '$sandbox/out.txt'"
 
+# Each command must be on its own line (CI pipes the plan into sh), with the
+# tool name on a comment line above it instead of sharing the command's line.
+(
+    export DEVSETUP_SOURCE_ONLY=1
+    # shellcheck source=../lib/common.sh
+    source "$root/lib/common.sh"
+    if [[ "$os_name" == "Darwin" ]]; then
+        # shellcheck source=../lib/platform-macos.sh
+        source "$root/lib/platform-macos.sh"
+        OS=macos PLATFORM_LABEL=macOS
+    else
+        # shellcheck source=../lib/platform-linux.sh
+        source "$root/lib/platform-linux.sh"
+        OS=linux PLATFORM_LABEL=Linux
+    fi
+    ARCH=$(uname -m)
+    DRY_RUN=1; READ_ONLY=1
+    LOG_FILE=/dev/null
+    STATE_FILE="$sandbox/revert-state"
+    export OS PLATFORM_LABEL ARCH DRY_RUN READ_ONLY LOG_FILE STATE_FILE
+    printf 'INSTALLED_shell.tree=1\n' > "$STATE_FILE"
+    load_catalog_data
+    pkg_installed() { [[ "$2" == "tree" ]]; }
+    platform_revert_command() { printf 'sudo apt-get remove -y %s' "$3"; }
+    cmd_revert_plan
+) >"$sandbox/revert-lines.txt" 2>&1
+check "--revert-plan emits a shell-ready command line" \
+      "grep -qE '^ *sudo apt-get remove -y tree$' '$sandbox/revert-lines.txt'"
+check "--revert-plan names the tool on a comment line" \
+      "grep -qE '^ *# tree$' '$sandbox/revert-lines.txt'"
+check "--revert-plan does not mix the tool name into the command" \
+      "! grep -qE '^ *tree +sudo' '$sandbox/revert-lines.txt'"
+
 # --phase without a terminal must ask for --yes instead of silently skipping.
 reset_state
 "$script" --phase 1 < /dev/null >/dev/null 2>&1
@@ -398,6 +477,21 @@ check "java pin installs the pinned major" "grep -qE 'openjdk[@-]21' '$sandbox/p
 # Extra runtime versions are installed without changing the default.
 "$script" --dry-run --yes --items lang.python --extra lang.python=3.12 >"$sandbox/extra.txt" 2>&1
 check "extra Python version is planned" "grep -q 'uv python install 3.12' '$sandbox/extra.txt'"
+
+# An imported profile must validate extras before they reach uv/fnm.
+badprof="$sandbox/bad-extras.tsv"
+printf 'capability\tselected\tversion\textras\nlang.python\t1\t\t-rf\n' > "$badprof"
+"$script" --dry-run --yes --items lang.python --import "$badprof" >"$sandbox/bad-extra.txt" 2>&1
+check "--import rejects an extra that looks like a flag" "[ $? -eq 1 ]"
+check "--import names the rejected extra" "grep -q \"Invalid extra version '-rf'\" '$sandbox/bad-extra.txt'"
+printf 'capability\tselected\tversion\textras\nlang.python\t1\t\t3.12,3.13 3.14\n' > "$badprof"
+"$script" --dry-run --yes --items lang.python --import "$badprof" >"$sandbox/bad-extra.txt" 2>&1
+check "--import rejects an extra with whitespace" "[ $? -eq 1 ]"
+goodprof="$sandbox/good-extras.tsv"
+printf 'capability\tselected\tversion\textras\nlang.python\t1\t\t3.12\n' > "$goodprof"
+"$script" --dry-run --yes --items lang.python --import "$goodprof" >"$sandbox/good-extra.txt" 2>&1
+check "--import accepts a valid extra" "[ $? -eq 0 ]"
+check "--import plans the valid extra" "grep -q 'uv python install 3.12' '$sandbox/good-extra.txt'"
 
 # --add rejects a package that already exists and accepts a new one.
 if command -v jq >/dev/null 2>&1; then

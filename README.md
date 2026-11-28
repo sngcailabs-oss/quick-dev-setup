@@ -33,6 +33,10 @@ uninstalls anything and it never edits your dotfiles outside a marked block.
 
 ### See it
 
+A 23-second terminal demo: **[docs/demo.cast](docs/demo.cast)**. It records a dry
+run of `./quick-dev-setup.sh --dry-run --phase 1`, showing the phase screen and
+the plan it would apply. Replay it with `asciinema play docs/demo.cast`.
+
 The [setup guide](setup-guide.md#what-a-run-looks-like) walks through a full run:
 the menu, the phase screen, and the end-of-run summary.
 

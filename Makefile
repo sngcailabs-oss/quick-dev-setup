@@ -31,8 +31,8 @@ else
 test: lint lint-actions parity
 	./tools/selftest.sh
 lint:
-	for f in devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh; do bash -n "$$f" || exit 1; done
-	shellcheck -S warning devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh
+	for f in devsetup.sh quick-dev-setup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh; do bash -n "$$f" || exit 1; done
+	shellcheck -S warning devsetup.sh quick-dev-setup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh
 endif
 
 lint-actions:

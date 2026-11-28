@@ -20,7 +20,7 @@
 - [ ] `shellcheck -S warning devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh` is clean
 - [ ] New or changed behaviour has a test, or I explained why it cannot have one
 - [ ] `setup-guide.md` updated if behaviour, a phase or a platform difference changed
-- [ ] `CHANGELOG.md` updated under `Unreleased`
+- [ ] `CHANGELOG.md` has an entry under `## [Unreleased]` (create the section at the top if it is missing)
 
 ## If this adds or changes a tool
 

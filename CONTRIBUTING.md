@@ -79,7 +79,7 @@ Everything runs in a throwaway home directory and installs nothing.
 
 ```sh
 ./tools/selftest.sh        # macOS and Linux
-./tools/check-parity.sh    # catalog keys must match across all three platforms
+./tools/check-parity.sh    # validates catalog.json (schema and keys)
 ```
 
 ```powershell
@@ -247,8 +247,9 @@ are append-only: adding phase 11 is fine, renumbering existing ones is not.
    `devsetup.ps1` if the phase count changes.
 3. Run `make catalog` and `make test`.
 
-Run `./devsetup.sh --selfcheck` and `./tools/check-parity.sh` afterwards; they
-catch most of the missed spots. If the phase needs a platform-specific step,
+Run `./devsetup.sh --selfcheck` and `./tools/check-parity.sh` afterwards. They
+validate `catalog.json`; neither one compares `devsetup.ps1` with the Bash
+scripts, so check the PowerShell side by hand. If the phase needs a platform-specific step,
 add a matching arm to `platform_post_install` in each `lib/platform-*.sh`
 rather than editing the shared engine.
 
@@ -297,6 +298,9 @@ rather than editing the shared engine.
 - Keep the diff focused. Unrelated reformatting makes a small fix unreviewable.
 - If you change behaviour, update `setup-guide.md` in the same PR. Docs drifting
   from code is the most common review comment here.
+- Add a user-visible entry under `## [Unreleased]` at the top of `CHANGELOG.md`.
+  Create that section if it is missing. Maintainers move it into a version when
+  they release.
 
 ---
 
@@ -332,9 +336,14 @@ is incompatible with MIT, and we will not merge copied code without attribution.
 
 ## Releasing
 
-1. Update `CHANGELOG.md` (move `Unreleased` into a version).
+1. Update `CHANGELOG.md`. For a post-release version, move the `## [Unreleased]`
+   entries into a new dated version section. `1.0.0` is the first public release,
+   and its section is already written.
 2. Bump `VERSION` in `lib/common.sh` and `$Script:Version` in `devsetup.ps1`.
 3. `./tools/selftest.sh && ./tools/check-parity.sh && shellcheck -S warning devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh`
 4. Tag: `git tag -a v1.0.0 -m "v1.0.0" && git push --tags`. `v1.0.0` is the first
    public release; later releases follow the same pattern with their own version.
-5. Attach nothing: the scripts are the release. Users clone or pin a tag.
+5. The release workflow (`.github/workflows/release.yml`) runs on the tag. It
+   builds `quick-dev-setup-<tag>.tar.gz` and a `.sha256` checksum with
+   `git archive`, attests build provenance for the archive, and uses the matching
+   `CHANGELOG.md` section as the release body. Users can still clone or pin a tag.

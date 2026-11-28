@@ -1,9 +1,9 @@
-# Default owner for everything. Replace @pravinasati with the org maintainer
-# team (@sngcailabs-oss/maintainers) once that team exists.
-* @pravinasati
+# Default owner for everything. @pravin-asati is the current maintainer account.
+# @sngcailabs-oss/maintainers should replace it once that team exists.
+* @pravin-asati
 
 # Supply chain and automation need a maintainer review.
-/.github/ @pravinasati
-/tools/selftest.sh @pravinasati
-/tools/selftest.ps1 @pravinasati
-/catalog.json @pravinasati
+/.github/ @pravin-asati
+/tools/selftest.sh @pravin-asati
+/tools/selftest.ps1 @pravin-asati
+/catalog.json @pravin-asati

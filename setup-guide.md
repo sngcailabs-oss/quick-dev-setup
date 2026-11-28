@@ -865,8 +865,8 @@ for the current result of every job.
 | Job | Runner | What it covers |
 |---|---|---|
 | `lint` | Ubuntu | `bash -n`, shellcheck and actionlint |
-| `test-linux` | Ubuntu | `tools/selftest.sh` and catalog parity |
-| `test-macos` | macOS | `tools/selftest.sh` and catalog parity |
+| `test-linux` | Ubuntu | `tools/selftest.sh` and `tools/check-parity.sh` (catalog.json check) |
+| `test-macos` | macOS | `tools/selftest.sh` and `tools/check-parity.sh` (catalog.json check) |
 | `test-windows` (`pwsh`, `powershell`) | Windows | `tools/selftest.ps1` under PowerShell 7 and Windows PowerShell 5.1 |
 | `analyze-windows` | Windows | PSScriptAnalyzer on `devsetup.ps1` and `tools/selftest.ps1` |
 | `install-linux` | Ubuntu | real `apt` install and revert of `tree` + `ripgrep` through devsetup |
@@ -874,8 +874,7 @@ for the current result of every job.
 | `install-windows` | Windows | real `winget` install and uninstall of `ripgrep` + `fd` |
 | `docs` | Ubuntu | relative markdown links and a current generated catalog |
 
-The 1.0.0 release records a clean macOS self-test and catalog parity in
-[CHANGELOG.md](CHANGELOG.md). WSL is a manual checklist, not a CI target: see
+The 1.0.0 release records its macOS self-test result in [CHANGELOG.md](CHANGELOG.md). WSL is a manual checklist, not a CI target: see
 [docs/PLATFORMS.md](docs/PLATFORMS.md). The Xcode GUI dialog, the Rosetta install
 and a passworded `sudo` prompt still need a human at the keyboard.
 
@@ -927,9 +926,9 @@ mkdir -p pwsh && tar -xzf pwsh.tar.gz -C pwsh && chmod +x pwsh/pwsh
 ./pwsh/pwsh -NoProfile -File tools/selftest.ps1
 ```
 
-That validates the logic on a non-Windows host. A real Windows run is still the
-right check after changing a winget id, a profile path or a Windows-specific
-probe; the current release has had one on Windows 11 with PowerShell 5.1.
+That only smoke-tests the harness on a non-Windows host. It does not validate
+Windows behaviour: winget package IDs, profile paths and Windows-only probes need a
+run on Windows itself, under PowerShell 5.1 and 7.
 
 ---
 

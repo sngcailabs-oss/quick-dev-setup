@@ -209,6 +209,40 @@ profile_override() {
     esac
 }
 
+# ── Dry-run cache isolation ─────────────────────────────────────────────────
+# A rehearsal must not leave caches behind in the real home, but it still has
+# to see what is installed. Point uv, Homebrew and fnm's per-shell state at one
+# throwaway directory and remove it on exit. FNM_DIR is only redirected when it
+# does not exist yet: it holds installed Node versions, not a cache, so moving
+# an existing one would hide that install from the plan.
+DRY_RUN_TMP=""
+dry_run_cleanup() {
+    if [[ -n "${DRY_RUN_TMP:-}" && -d "$DRY_RUN_TMP" ]]; then
+        rm -rf "$DRY_RUN_TMP"
+    fi
+}
+
+isolate_dry_run_caches() {
+    if [[ "$DRY_RUN" != "1" ]]; then return 0; fi
+    DRY_RUN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/devsetup-dry-run.XXXXXX") || {
+        DRY_RUN_TMP=""
+        return 0
+    }
+    export UV_CACHE_DIR="$DRY_RUN_TMP/uv-cache"
+    export HOMEBREW_CACHE="$DRY_RUN_TMP/homebrew-cache"
+    export XDG_CACHE_HOME="$DRY_RUN_TMP/cache"
+    # STATE_DIR was resolved from XDG_STATE_HOME when this file was sourced, so
+    # moving it only affects fnm's per-shell state, not devsetup's own state.
+    export XDG_STATE_HOME="$DRY_RUN_TMP/state"
+    if [[ ! -d "${FNM_DIR:-$HOME/.local/share/fnm}" ]]; then
+        export FNM_DIR="$DRY_RUN_TMP/fnm"
+    fi
+    mkdir -p "$UV_CACHE_DIR" "$HOMEBREW_CACHE" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
+    # A dry run never sets the run-tracking EXIT trap, so this one is the only
+    # EXIT handler that can be installed.
+    trap 'dry_run_cleanup' EXIT
+}
+
 # ── PATH bootstrap ──────────────────────────────────────────────────────────
 # platform_bootstrap_path() adds the package manager and keg-only paths.
 bootstrap_path() {
@@ -689,8 +723,13 @@ load_extras() {
 
 extra_set() {
     local cap="$1" list="$2" out="" ver
-    for ver in ${list//,/ }; do
+    local -a vals=()
+    # Split on commas only: word splitting would turn "3.13 3.14" into two
+    # innocent-looking tokens before validate_extra can reject the space.
+    IFS=',' read -r -a vals <<< "$list"
+    for ver in "${vals[@]}"; do
         [[ -z "$ver" ]] && continue
+        validate_extra "$cap" "$ver" || return 1
         case ",${out}," in
             *",${ver},"*) ;;
             *) out="${out:+${out},}${ver}" ;;
@@ -743,6 +782,30 @@ validate_pin() {
     fi
     if [[ "$cap" == "lang.java" && "$ver" != "lts" && ! "$ver" =~ ^[0-9]+$ ]]; then
         error "Java pin must be an LTS/GA major such as 21, 25 or 27 (or 'lts')"
+        return 1
+    fi
+    return 0
+}
+
+# Extra runtime versions reach uv/fnm as arguments. A value that starts with a
+# dash could be read as a flag, and whitespace or control characters could split
+# it into another argument, so reject those before any installer sees them.
+validate_extra() {
+    local cap="$1" ver="$2"
+    if ! versioned_cap "$cap"; then
+        error "$cap does not accept extra versions (only lang.python, lang.node, lang.java)"
+        return 1
+    fi
+    if [[ -z "$ver" ]]; then
+        error "Extra version for $cap is empty"
+        return 1
+    fi
+    if [[ "$ver" == -* || ! "$ver" =~ ^[A-Za-z0-9._/@:+-]+$ ]]; then
+        error "Invalid extra version '$ver' for $cap"
+        return 1
+    fi
+    if [[ "$cap" == "lang.java" && "$ver" != "lts" && ! "$ver" =~ ^[0-9]+$ ]]; then
+        error "Java extra version must be an LTS/GA major such as 21, 25 or 27 (or 'lts')"
         return 1
     fi
     return 0
@@ -1656,7 +1719,7 @@ has_install_markers() {
 }
 
 cmd_revert_plan() {
-    local p i cap name mb desc tier check type pkg extra cmd found=0 attributed=0
+    local p i cap name mb desc tier check type pkg extra cmd found=0 attributed=0 line
     header "Revert plan"
     printf '  %s\n' "${DIM}Commands are printed only. Nothing is removed.${NC}"
     if has_install_markers; then
@@ -1709,7 +1772,12 @@ cmd_revert_plan() {
                 printf '\n  %s\n' "${BOLD}${p}. $(phase_title "$p")${NC}"
                 printed_phase=1
             fi
-            printf '    %-28s %s\n' "$name" "$cmd"
+            # One command per line, so the output can be piped straight into a
+            # shell. The tool name goes on its own comment line above it.
+            printf '    %s\n' "# $name"
+            while IFS= read -r line; do
+                if [[ -n "$line" ]]; then printf '    %s\n' "$line"; fi
+            done <<< "$cmd"
             found=1
         done
     done
@@ -2075,7 +2143,11 @@ run_phase() {
                 case "$ans" in
                     y|Y)
                         read -r -p "  Additional version(s), comma-separated: " v || v=""
-                        if [[ -n "$v" ]]; then extra_set "$cap" "$v"; fi
+                        if [[ -n "$v" ]]; then
+                            if ! extra_set "$cap" "$v"; then
+                                warn "Not adding an invalid extra version for $cap"
+                            fi
+                        fi
                         ;;
                 esac
             fi
@@ -3291,7 +3363,12 @@ cmd_import() {
             if [[ -n "$ver" ]] && validate_pin "$cap" "$ver"; then
                 pin_set "$cap" "$ver"
             fi
-            if [[ -n "$extras" ]]; then extra_set "$cap" "$extras"; fi
+            if [[ -n "$extras" ]]; then
+                if ! extra_set "$cap" "$extras"; then
+                    error "Profile rejected: invalid extras for $cap in $file"
+                    return 1
+                fi
+            fi
             count=$(( count + 1 ))
         fi
     done < "$file"
@@ -3782,6 +3859,10 @@ main() {
     done
     if [[ "$DRY_RUN" == "1" ]]; then READ_ONLY=1; fi
 
+    # Keep everything a rehearsal's checks touch out of the real home. This has
+    # to happen before platform_detect and the PATH bootstrap, which run tools.
+    isolate_dry_run_caches
+
     platform_detect
 
     # Restore the preset from the last run so a re-run behaves the same way.
@@ -3924,7 +4005,7 @@ main() {
             if [[ "$_extra" != *=* ]]; then error "--extra needs cap=version: $_extra"; exit 1; fi
             _cap=$(canonical_capability "${_extra%%=*}")
             _ver="${_extra#*=}"
-            if ! validate_pin "$_cap" "$_ver"; then exit 1; fi
+            if ! validate_extra "$_cap" "$_ver"; then exit 1; fi
             extra_cli_put "$_cap" "$_ver"
             extra_set "$_cap" "$_ver"
         done
@@ -3967,7 +4048,7 @@ main() {
     esac
 
     if [[ -n "$import_arg" ]]; then
-        cmd_import "$import_arg"
+        cmd_import "$import_arg" || exit 1
         do_setup 0
     elif [[ "$ASSUME_YES" == "1" ]] || [[ -n "${DEVSETUP_NO_MENU:-}" ]]; then
         if [[ "$DRY_RUN" == "1" ]]; then

@@ -24,16 +24,22 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           ref: ${{ github.event.inputs.tag || github.ref }}
+          persist-credentials: false
 
       - name: resolve tag
         id: tag
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          tag="${INPUT_TAG:-$REF_NAME}"
           case "$tag" in
             v*) ;;
             *) echo "::error::release tags must start with v"; exit 1 ;;
@@ -41,31 +47,56 @@ jobs:
           echo "name=$tag" >> "$GITHUB_OUTPUT"
 
       - name: verify signed tag (optional)
+        env:
+          TAG: ${{ steps.tag.outputs.name }}
         run: |
           # Signing is optional for the launch; a failure here must not block a
           # release, but the log records whether the tag was verifiable.
-          if git verify-tag "${{ steps.tag.outputs.name }}" >/dev/null 2>&1; then
+          if git verify-tag "$TAG" >/dev/null 2>&1; then
             echo "signed tag verified"
           else
-            echo "::notice::tag ${{ steps.tag.outputs.name }} is not GPG-signed; continuing"
+            echo "::notice::tag $TAG is not GPG-signed; continuing"
           fi
 
       - name: build source archive and checksum
+        env:
+          TAG: ${{ steps.tag.outputs.name }}
         run: |
           set -euo pipefail
-          tag="${{ steps.tag.outputs.name }}"
-          name="quick-dev-setup-$tag"
+          name="quick-dev-setup-$TAG"
           mkdir -p dist
-          git archive --format=tar.gz --prefix="$name/" -o "dist/$name.tar.gz" "$tag"
+          git archive --format=tar.gz --prefix="$name/" -o "dist/$name.tar.gz" "$TAG"
           ( cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256" )
           cat "dist/$name.tar.gz.sha256"
+
+      - name: extract release notes from CHANGELOG
+        env:
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          mkdir -p dist
+          awk -v head="## [$version]" '
+            index($0, head) == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > dist/release-notes.md
+          if [ ! -s dist/release-notes.md ]; then
+            echo "::error::CHANGELOG.md has no section for $version"
+            exit 1
+          fi
+
+      - name: attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.tar.gz
 
       - name: create GitHub release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ steps.tag.outputs.name }}
           name: Quick Dev Setup ${{ steps.tag.outputs.name }}
-          generate_release_notes: true
+          body_path: dist/release-notes.md
           fail_on_unmatched_files: true
           files: |
             dist/*.tar.gz

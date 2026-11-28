@@ -331,11 +331,17 @@ Check 'import records an opt-out' ($Script:Overrides['llm.qwen'] -eq 0)
 
 # ── catalog integrity ───────────────────────────────────────────────────────
 $all = @()
-for ($p = 1; $p -le 10; $p++) {
+for ($p = 1; $p -le 11; $p++) {
     Get-Catalog $p | Out-Null
     $all += $Script:Cat
 }
-Check 'catalog has 88 capabilities' ($all.Count -eq 88)
+# The expected count comes from catalog.json, so adding an item never makes the
+# self-test lie about it.
+$catalogPath = Join-Path $root 'catalog.json'
+$catalogData = Get-Content -Raw $catalogPath | ConvertFrom-Json
+$expectedCount = 0
+foreach ($phase in $catalogData.phases) { $expectedCount += @($phase.items).Count }
+Check "catalog has $expectedCount capabilities" ($all.Count -eq $expectedCount)
 
 $unresolved = @()
 foreach ($it in $all) {

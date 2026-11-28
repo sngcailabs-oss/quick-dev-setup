@@ -53,10 +53,10 @@ install of the same tools would:
 |---|---|
 | Running the whole thing as root | Refuses when `id -u` is 0; elevates only per-command |
 | Unattended "yes" from a pipe | `confirm` fails closed when stdin is not a terminal and `--yes` was not passed |
-| Mutable installer URLs | Vendor installers come from release tags or commit SHAs, not branches; the three that cannot be pinned are listed below with a pinned artifact instead |
-| Repo-hosted installers | Resolve a **release tag** via the GitHub API and record it; the install fails loudly rather than falling back to a branch |
-| A vendor script changing under a pin | A tag or commit is immutable: changed script content means a changed URL, which a release has to make deliberately |
-| Unverified direct download | The Chrome `.deb` is checked against the sha256 in Google's apt `Packages` index; an unreadable index or a mismatch fails closed |
+| Mutable installer URLs | Vendor installers come from release tags or commit SHAs, not branches. Tags can be moved by the upstream repository, so a tag is a stronger pin than a branch, not an immutable one. The vendor installers that cannot be pinned are listed below with a pinned artifact instead |
+| Repo-hosted installers | Resolve a **release tag** via the GitHub API and record it; the install fails loudly rather than falling back to a branch. The lookup is trust on first use (see below) |
+| A vendor script changing under a pin | A commit SHA does not move. A tag can be re-pointed upstream, and devsetup does not compare installer content against a stored hash, so a changed tag is not detected automatically; a release has to review the upstream change before it moves a pin |
+| Corrupted direct download | The Chrome `.deb` is checked against the sha256 in Google's apt `Packages` index; an unreadable index or a mismatch fails closed. Both files come from `dl.google.com` over HTTPS, so this detects corruption and mismatches, not a substituted or compromised CDN (see below) |
 | Redirector URLs | `aka.ms` removed; Azure CLI installs through snap |
 | Predictable temp files | `mktemp -d` for downloaded packages, removed on both paths |
 | Broken apt state | A repository's `.list` is written only after its signing key downloads and is non-empty |
@@ -83,28 +83,42 @@ here with its disposition.
 | `https://raw.githubusercontent.com/ollama/ollama/v0.40.19/scripts/install.sh` | Ollama (Linux) | Pinned to tag `v0.40.19`; also passed `OLLAMA_VERSION=0.40.19` |
 | `https://github.com/jenv/jenv.git` | jenv (Linux) | Cloned with `--branch 0.6.0` from the catalog's `#0.6.0` fragment |
 | `https://raw.githubusercontent.com/Homebrew/install/e09ddecb4d4f4a3e776c00c62e010276133d1eed/install.sh` | Homebrew bootstrap (macOS) | Pinned by commit; refreshed with each release |
-| `jesseduffield/lazydocker` (`script-tag`) | lazydocker (Linux) | Release tag resolved from the GitHub API and recorded in state; no branch fallback |
+| `jesseduffield/lazydocker` (`script-tag`) | lazydocker (Linux) | **Exception** — trust on first use: the latest release tag is looked up at install time and the installer is run from that tag. The tag is recorded in state; no hash is pinned. See below |
+| npm globals: `pnpm`, `typescript`, `ts-node`, `@anthropic-ai/claude-code`, `@openai/codex`, `opencode-ai`, `@github/copilot` (`npm-g`) | Phase 4 tools | **Exception** — unpinned: `npm install -g <package>` takes the registry's current version. See below |
+| Ollama tags: `qwen2.5-coder:7b`, `llama3.2`, `nomic-embed-text` (`ollama-model`) | Phase 8 models | **Exception** — mutable tags pulled at run time. See below |
+| `uv python install --default` and `fnm install --lts` | Latest Python and Node.js LTS | **Exception** — the newest stable or LTS release is taken at run time. See below |
 | `https://bun.sh/install` | Bun (Linux) | **Exception** — pinned artifact instead; see below |
 | `https://fly.io/install.sh` | flyctl (Linux) | **Exception** — pinned artifact instead; see below |
 | `https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb` | Chrome (Linux) | **Exception** — checksum verification instead; see below |
+| `https://endoflife.date/api/*.json` | Version prompts and `--self-update` | Read-only version feed. It changes which version is offered, not the code that runs |
 
 Manual entries (`https://github.com/1jehuang/jcode`,
 `https://github.com/pyenv-win/pyenv-win`) are printed as instructions and never
 fetched or executed.
 
-### Exceptions: vendor installers that cannot be pinned
+### Exceptions: remote fetches that are not pinned
 
-| Installer | Why the script cannot be pinned | What is pinned instead |
+| Source | Why it is not pinned | What devsetup does instead |
 |---|---|---|
-| `https://bun.sh/install` | Bun serves the installer from its website; the release tags do not contain the script | The first argument is the release tag `bun-v1.4.5`, so the downloaded runtime is a fixed release |
-| `https://fly.io/install.sh` | fly.io serves the installer itself; no copy exists at a `flyctl` tag | The version argument is `v0.5.19`; the asset URL for that version comes from `api.fly.io` |
-| `https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb` | Google publishes only the `_current_` file name; there is no per-version URL | The `.deb` sha256 must match an entry for `google-chrome-stable` in `https://dl.google.com/linux/chrome/deb/dists/stable/main/binary-amd64/Packages`; the install stops if the index cannot be read or the digest differs |
+| npm globals (`npm-g`) | `npm install -g <package>` installs the version the registry currently serves as `latest`. devsetup stores no version and no hash for these | npm checks each tarball against the integrity metadata the registry publishes. That does not protect against a malicious or hijacked publish. `--update` runs `npm install -g <package>@latest` |
+| Ollama models (`ollama-model`) | `ollama pull` resolves a mutable tag, and a publisher can re-push a tag | The model is pulled by name; devsetup records neither a digest nor a version |
+| lazydocker (`script-tag`) | The installer is fetched from the latest GitHub release at install time. Nothing pins that tag or the script's content | The tag used is written to the state file, so you can see which release you trusted. The first install trusts whatever release is latest at that moment |
+| uv Python and fnm Node.js (`uv-py`, `fnm-node`) | `uv python install --default` and `fnm install --lts` take the newest stable or LTS build when the run happens | `--pin` selects a version line (for example `3.12`); the exact build still comes from upstream at install time |
 
-The Chrome check catches a corrupted or substituted download and a mismatch
-between the `.deb` and the metadata apt uses. The index is fetched over HTTPS
-from Google and is not signature-verified here, so it does not defend against a
-compromised Google CDN; upgrades that go through Google's apt repository are
-signature-verified by apt.
+For the npm, Ollama, lazydocker and runtime rows, `--dry-run` prints what each
+step would run before anything executes. If you need a fixed version, install it
+yourself and leave that item unticked.
+
+### Notes on the pinned rows
+
+The Chrome check catches a corrupted download and a mismatch between the `.deb`
+and the metadata apt uses. Both files come from `dl.google.com` over HTTPS, and the
+index is not signature-verified here, so the check does not defend against a
+substituted or compromised Google CDN. Upgrades that go through Google's apt
+repository are signature-verified by apt.
+
+Tag pins are only as strong as the upstream repository's tag protection. A pinned
+tag is not a content hash.
 
 ## What we will not do
 

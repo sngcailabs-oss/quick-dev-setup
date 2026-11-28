@@ -60,7 +60,8 @@ macOS guide; both remain in the parent repository and are untouched.
 - `--dry-run` that changes nothing, including saved progress.
 - `tools/selftest.sh` (macOS/Linux) and `tools/selftest.ps1` (Windows) harnesses
   that run in a throwaway home and install nothing.
-- `tools/check-parity.sh` to keep the two catalogs from drifting.
+- `tools/check-parity.sh` to validate `catalog.json`: schema, unique capability
+  keys, tiers, install entries and version objects.
 - Tag-pinned repo installers: a release tag is resolved and recorded, and update
   compares it, rather than tracking a moving branch.
 - `devsetup-macos.sh` and `devsetup-linux.sh` entrypoints, with the shared engine
@@ -70,7 +71,8 @@ macOS guide; both remain in the parent repository and are untouched.
   capability keys, e.g. `--items shell.tree,shell.ripgrep`.
 - `--revert-plan`: a read-only list of the commands that would remove what the
   package manager says devsetup installed.
-- Real macOS isolation tests run in CI: install and remove `tree` + `ripgrep`.
+- CI includes real install and revert jobs (macOS and Linux for `tree` + `ripgrep`,
+  Windows for `ripgrep` + `fd`).
 - Per-OS tool choices instead of mirroring one package everywhere: current Go
   and AWS CLI v2 from the official snaps on Linux, Homebrew on macOS; Ulauncher
   on Linux and Raycast on macOS; DBeaver on Linux/Windows and TablePlus on macOS.
@@ -198,14 +200,17 @@ These were found by review and by the test harnesses:
 
 ### Verified
 
-- `tools/selftest.sh` on macOS 27 arm64: 81 passed, 0 failed, 7 skipped.
-- `tools/check-parity.sh`: 88 capabilities across the Bash and PowerShell
-  catalogs.
-- CI runs the self-tests on Ubuntu, macOS and Windows. The Windows harness
-  (`tools/selftest.ps1`) runs under PowerShell 7 and Windows PowerShell 5.1; no
-  local Windows result is claimed for this release beyond those CI jobs.
-- CI exercises the real package-manager paths: `apt` and Homebrew install/revert
-  of `tree` + `ripgrep`, and a `winget` install/uninstall of `ripgrep` + `fd`.
+- `tools/selftest.sh` on macOS 27 arm64: 95 passed, 0 failed, 6 skipped.
+- `tools/check-parity.sh`: `catalog.json` is valid, with 88 capabilities across 11
+  phases. It checks the catalog schema only. It does not compare the Bash and
+  PowerShell implementations.
+- CI is configured to run the self-tests on Ubuntu, macOS and Windows. The Windows
+  harness (`tools/selftest.ps1`) runs under PowerShell 7 and Windows PowerShell
+  5.1. No local Windows result is claimed for this release.
+- CI is configured with real package-manager install and revert jobs: `apt` and
+  Homebrew for `tree` + `ripgrep`, and `winget` for `ripgrep` + `fd`. This release
+  note does not record a passing run of those jobs; check the CI run on the
+  release commit.
 - WSL is covered by a manual checklist, not by CI.
 
 ### Security
@@ -213,7 +218,9 @@ These were found by review and by the test harnesses:
 - Refuses to run as root; elevation is per-command.
 - Confirmation fails closed when stdin is not a terminal and `--yes` was absent.
 - apt repositories are written only after their signing key arrives.
-- Chrome is downloaded into `mktemp -d`.
+- Chrome is downloaded into `mktemp -d` and checked against the sha256 in Google's
+  apt index. That is a corruption and mismatch check, not protection against a
+  compromised `dl.google.com`.
 - The local data stack binds to `127.0.0.1`.
 - Managed-block edits abort on an unbalanced marker pair and write through
   symlinks instead of replacing them.

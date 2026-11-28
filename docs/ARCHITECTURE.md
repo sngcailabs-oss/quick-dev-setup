@@ -64,7 +64,8 @@ The Bash side is split into three files:
 Every screen, phase and state key is shared. A capability key such as
 `lang.node` names **what** is needed; each platform resolver decides **how** to
 install it. That is why an exported profile is portable across macOS, Linux and
-Windows, and why the platforms cannot silently drift apart.
+Windows. Item data is shared through `catalog.json`, but the installer code for
+each platform is still kept in step by hand and reviewed as such.
 
 ## Catalog
 
@@ -72,8 +73,9 @@ Windows, and why the platforms cannot silently drift apart.
 sizes, version pins and the per-OS installers. Both the Bash and PowerShell
 implementations read it.
 
-- `tools/check-parity.sh` validates the schema and that both implementations
-  expose the same capability keys.
+- `tools/check-parity.sh` validates `catalog.json`: the schema, unique capability
+  keys, tiers, install entries and version objects. It does not compare the Bash
+  and PowerShell implementations; that comparison is still a review step.
 - `tools/gen-catalog.sh` renders `docs/catalog.md` from the catalog. The file is
   generated, never hand-edited; CI fails if it is stale.
 - `--self-update` refreshes the `latest` / `stable` / `lts` values from upstream
@@ -94,8 +96,8 @@ has the full list of guarantees.
 
 `tools/selftest.sh` (macOS/Linux) and `tools/selftest.ps1` (Windows) run in a
 throwaway home and state directory, so they touch no real configuration and
-install nothing. `tools/check-parity.sh` validates the catalog; the docs job
-checks relative links and regenerates the catalog reference.
+install nothing. `tools/check-parity.sh` validates `catalog.json`. The docs job
+checks relative links and that the generated catalog reference is current.
 
 The CI jobs and their runners are listed in the [setup guide][guide-ci] and in
 the [CI workflow][ci]. WSL is covered by a manual checklist in
