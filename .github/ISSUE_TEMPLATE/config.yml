@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Questions and help
+    url: https://github.com/sngcailabs-oss/quick-dev-setup/discussions/categories/q-a
+    about: Ask a usage question, or search what others have already asked.
   - name: Setup guide and troubleshooting
     url: https://github.com/sngcailabs-oss/quick-dev-setup/blob/main/setup-guide.md
     about: Phases, platform differences, known failures and how to fix them.
