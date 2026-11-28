@@ -24,6 +24,7 @@ param(
     [switch]$Audit,
     [switch]$Update,
     [switch]$Status,
+    [switch]$RevertPlan,
     [switch]$Verify,
     [switch]$Reset,
     [switch]$DryRun,
@@ -1207,6 +1208,144 @@ function Install-Capability {
         'manual'        { return (Install-Manual $name $pkg) }
         'action'        { return (Invoke-Action $pkg) }
         default         { Warn "no installer for type '$type'"; return $false }
+    }
+}
+
+# -- Revert plan -------------------------------------------------------------
+# Read-only twin of cmd_revert_plan in lib/common.sh: prints the commands that
+# would remove what devsetup installed, and never runs them. A winget package
+# that merely exists (installed by hand or by another tool) is left out.
+$Script:WingetList = $null
+
+function Get-WingetListOutput {
+    # One `winget list` call for the whole plan: a per-package --id query would
+    # take a minute on a full machine.
+    if ($null -ne $Script:WingetList) { return $Script:WingetList }
+    $Script:WingetList = ''
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return $Script:WingetList }
+    try {
+        $Script:WingetList = (& winget list --accept-source-agreements 2>$null | Out-String)
+    }
+    catch { $Script:WingetList = '' }
+    return $Script:WingetList
+}
+
+function Test-WingetInstalled {
+    param($Pkg)
+    if (-not $Pkg) { return $false }
+    $text = Get-WingetListOutput
+    if (-not $text) { return $false }
+    return [bool]($text -match "(?m)(^|\s)$([regex]::Escape($Pkg))(\s|$)")
+}
+
+function Test-RevertInstalled {
+    param($Type, $Pkg)
+    switch ($Type) {
+        'winget' { return (Test-WingetInstalled $Pkg) }
+        'npm-g' {
+            if (-not $Pkg -or -not (Get-Command npm -ErrorAction SilentlyContinue)) { return $false }
+            $out = & npm ls -g --depth=0 $Pkg 2>$null | Out-String
+            return ($LASTEXITCODE -eq 0 -and [bool]($out -match [regex]::Escape($Pkg)))
+        }
+        'uv-tool' {
+            if (-not $Pkg -or -not (Get-Command uv -ErrorAction SilentlyContinue)) { return $false }
+            $out = & uv tool list 2>$null | Out-String
+            return [bool]($out -match "(?m)^\s*$([regex]::Escape($Pkg))\s")
+        }
+        'uv-py' { return (Test-UvPythonInstalled $Pkg) }
+        'fnm-node' {
+            if (-not $Pkg -or -not (Get-Command fnm -ErrorAction SilentlyContinue)) { return $false }
+            $out = & fnm list 2>$null | Out-String
+            if ($Pkg -eq 'lts') { return [bool]($out -match 'lts-latest') }
+            return [bool]($out -match "v$([regex]::Escape($Pkg))([.][0-9]|\s|$)")
+        }
+        'ollama-model' {
+            if (-not $Pkg -or -not (Get-Command ollama -ErrorAction SilentlyContinue)) { return $false }
+            $out = & ollama list 2>$null | Out-String
+            return [bool]($out -match [regex]::Escape($Pkg))
+        }
+        default { return $false }
+    }
+}
+
+function Get-RevertCommand {
+    param($Cap, $Type, $Pkg)
+    $lines = @()
+    switch ($Type) {
+        'winget'       { $lines += "winget uninstall --id $Pkg --exact" }
+        'npm-g'        { $lines += "npm uninstall -g $Pkg" }
+        'uv-tool'      { $lines += "uv tool uninstall $Pkg" }
+        'uv-py'        {
+            if ($Pkg -eq 'latest') {
+                $ver = $Script:State["TAG_$($Cap)"]
+                if ($ver) { $lines += "uv python uninstall $ver" }
+                else { $lines += '# Python was installed by uv; run: uv python uninstall <version>' }
+            }
+            else { $lines += "uv python uninstall $Pkg" }
+        }
+        'fnm-node'     {
+            if ($Pkg -eq 'lts') { $lines += 'fnm uninstall lts-latest' }
+            else { $lines += "fnm uninstall $Pkg" }
+        }
+        'ollama-model' { $lines += "ollama rm $Pkg" }
+    }
+    if ($Cap -in @('lang.python', 'lang.node', 'lang.java')) {
+        foreach ($e in (Get-ExtraList $Cap)) {
+            switch ($Cap) {
+                'lang.python' { $lines += "uv python uninstall $e" }
+                'lang.node'   { $lines += "fnm uninstall $e" }
+                'lang.java'   { $lines += "winget uninstall --id EclipseAdoptium.Temurin.$e.JDK --exact" }
+            }
+        }
+    }
+    return $lines
+}
+
+function Invoke-RevertPlan {
+    $attributed = $false
+    foreach ($k in $Script:State.Keys) {
+        if ($k -like 'INSTALLED_*') { $attributed = $true; break }
+    }
+
+    Header 'Revert plan'
+    Write-Host '  Commands are printed only. Nothing is removed.' -ForegroundColor DarkGray
+    if (-not $attributed) {
+        Warn 'No install history found; this may list tools you installed yourself.'
+    }
+
+    $found = 0
+    for ($p = 1; $p -le 11; $p++) {
+        Get-Catalog $p | Out-Null
+        $printedPhase = $false
+        foreach ($it in $Script:Cat) {
+            $cap = $it.Capability
+            $r = Resolve-Capability $cap
+            $type = $r[0]
+            $pkg = $r[1]
+            if ($type -eq 'na' -or $type -eq 'builtin' -or $type -eq 'action') { continue }
+            # Once devsetup has recorded installs, trust only that history.
+            if ($attributed -and $Script:State["INSTALLED_$($cap)"] -ne '1') { continue }
+            if (-not (Test-RevertInstalled $type $pkg)) { continue }
+            $cmds = @(Get-RevertCommand $cap $type $pkg)
+            if ($cmds.Count -eq 0) { continue }
+            if (-not $printedPhase) {
+                Write-Host ''
+                Write-Host "  $p. $(Get-PhaseTitle $p)" -ForegroundColor White
+                $printedPhase = $true
+            }
+            foreach ($cmd in $cmds) {
+                Write-Host ('    {0,-28} {1}' -f $it.Name, $cmd)
+            }
+            $found++
+        }
+    }
+
+    Write-Host ''
+    if ($found -eq 0) {
+        Info 'Nothing installed by devsetup was found.'
+    }
+    else {
+        Info 'Copy the lines you need. Package caches and config are left alone.'
     }
 }
 
@@ -2699,6 +2838,7 @@ USAGE
   devsetup.ps1 -Pin cap=version      pin runtimes; separate several with commas
   devsetup.ps1 -Extra cap=version    also install another runtime version
   devsetup.ps1 -Audit                what is installed, what is missing
+  devsetup.ps1 -RevertPlan           print removal commands; nothing is removed
   devsetup.ps1 -Update               update installed tools, pick which ones
   devsetup.ps1 -SelfUpdate           refresh latest/stable versions in catalog.json
   devsetup.ps1 -Add <name>           search and add a tool to catalog.json
@@ -2736,12 +2876,12 @@ Profile: $($Script:ProfileFile)
 if ($env:DEVSETUP_SOURCE_ONLY -eq '1') { return }
 
 # Read-only modes must not create a state directory, a state file or a log.
-$Script:ReadOnly = [bool]($Help -or $Audit -or $Status -or $DryRun -or
+$Script:ReadOnly = [bool]($Help -or $Audit -or $Status -or $RevertPlan -or $DryRun -or
     $PSBoundParameters.ContainsKey('Project') -or $PSBoundParameters.ContainsKey('Export'))
 
 # Interactive setup/phase/import with redirected stdin would otherwise accept
 # Read-Host's EOF as the defaults and start installing.
-$interactiveVerb = -not ($Help -or $Audit -or $Status -or $Verify -or $Update -or $Reset -or
+$interactiveVerb = -not ($Help -or $Audit -or $Status -or $RevertPlan -or $Verify -or $Update -or $Reset -or
     $PSBoundParameters.ContainsKey('Project') -or $PSBoundParameters.ContainsKey('Export'))
 if ([Console]::IsInputRedirected -and -not $Script:AssumeYes -and -not $env:DEVSETUP_NO_MENU -and $interactiveVerb) {
     Write-Host 'X   No terminal attached. Re-run from an interactive terminal, or add -Yes to run unattended.' -ForegroundColor Red
@@ -2820,6 +2960,11 @@ if ($Preset -and -not $Script:DryRun -and -not $Script:ReadOnly) {
 if ($Help)    { Show-Help; exit 0 }
 
 Load-CatalogData
+
+if ($RevertPlan) {
+    Invoke-RevertPlan
+    exit 0
+}
 
 if ($Items) {
     if (-not (Test-ItemFilter $Items)) { exit 1 }

@@ -221,11 +221,56 @@ Check '-Status does not queue stale phases' (-not ($r.Out -match 'queued again')
 Check '-Status leaves stale state untouched' ($before -eq $after)
 Reset-State
 
+# -- revert plan -------------------------------------------------------------
+Reset-State
+$before = State-Hash
+$r = Invoke-DevSetup @{ RevertPlan = $true }
+$after = State-Hash
+Check '-RevertPlan exits 0' ($r.Code -eq 0)
+Check '-RevertPlan prints a heading' ($r.Out -match 'Revert plan')
+Check '-RevertPlan says nothing is removed' ($r.Out -match 'Nothing is removed')
+Check '-RevertPlan leaves state byte-identical' ($before -eq $after)
+Check '-RevertPlan warns without install history' ($r.Out -match 'No install history found')
+
+# With an install-history record, a winget package prints its uninstall line.
+if ($env:OS -eq 'Windows_NT') {
+    $revertBin = Join-Path $sandbox 'revertbin'
+    New-Item -ItemType Directory -Path $revertBin -Force | Out-Null
+    Set-Content -Path (Join-Path $revertBin 'winget.cmd') -Encoding ASCII -Value @(
+        '@echo off',
+        'echo Name  Id  Version',
+        'echo Fake  BurntSushi.ripgrep.MSVC  14.1.0',
+        'echo Fake  Starship.Starship  1.0.0',
+        'exit /b 0'
+    )
+    Set-Content -Path $stateFile -Value @('PHASE_0=DONE', 'INSTALLED_shell.ripgrep=1') -Encoding UTF8
+    $oldPath = $env:Path
+    $env:Path = "$revertBin;$oldPath"
+    $r = Invoke-DevSetup @{ RevertPlan = $true }
+    $env:Path = $oldPath
+    Check '-RevertPlan prints a winget uninstall command' ($r.Out -match 'winget uninstall --id BurntSushi\.ripgrep\.MSVC --exact')
+    Check '-RevertPlan lists only packages devsetup installed' (-not ($r.Out -match 'Starship\.Starship'))
+    Check '-RevertPlan exits 0 with install history' ($r.Code -eq 0)
+    Reset-State
+}
+else {
+    Skip '-RevertPlan winget output (not Windows)'
+    Skip '-RevertPlan install-history filter (not Windows)'
+}
+
 # ── dotfile managed block (dot-sourced internals) ───────────────────────────
 $env:DEVSETUP_SOURCE_ONLY = '1'
 . $script
 $env:DEVSETUP_SOURCE_ONLY = '0'
 $Script:DryRun = $false
+
+# The printed commands are the contract; these run without the tools present.
+$revertCmds = @(Get-RevertCommand 'shell.ripgrep' 'winget' 'BurntSushi.ripgrep.MSVC')
+Check 'revert command for winget packages' ($revertCmds -contains 'winget uninstall --id BurntSushi.ripgrep.MSVC --exact')
+$revertCmds = @(Get-RevertCommand 'js.typescript' 'npm-g' 'typescript')
+Check 'revert command for npm globals' ($revertCmds -contains 'npm uninstall -g typescript')
+$revertCmds = @(Get-RevertCommand 'git.precommit' 'uv-tool' 'pre-commit')
+Check 'revert command for uv tools' ($revertCmds -contains 'uv tool uninstall pre-commit')
 
 # A hard failure must still record the outcome and the log path.
 $failDir = Join-Path $sandbox 'fail-state'
