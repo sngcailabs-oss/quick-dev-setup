@@ -253,9 +253,12 @@ platform_preflight() {
             exit 3
         fi
         local brew_installer rc=0
+        local brew_installer_url='https://raw.githubusercontent.com/Homebrew/install/e09ddecb4d4f4a3e776c00c62e010276133d1eed/install.sh'
         brew_installer=$(mktemp) || { error "Could not create a temporary file"; exit 3; }
         info "Downloading the official Homebrew installer..."
-        if ! curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh -o "$brew_installer" \
+        # Pinned by commit: `HEAD` is a moving branch. Refresh this pin in the
+        # release that refreshes the other vendor pins (see SECURITY.md).
+        if ! curl -fsSL "$brew_installer_url" -o "$brew_installer" \
             || [[ ! -s "$brew_installer" ]]; then
             rm -f "$brew_installer"
             error "Could not download the Homebrew installer. Check your network and try again."

@@ -5,16 +5,24 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    # Weekly run so Homebrew/apt/winget drift shows up even without a commit.
+    - cron: '17 6 * * 1'
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
-    name: lint (shellcheck)
+    name: lint (shellcheck, actionlint)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: bash syntax
         run: |
           for f in devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh; do
@@ -26,48 +34,37 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -y shellcheck
           fi
           shellcheck -S warning devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh
+      - name: actionlint
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          "$(go env GOPATH)/bin/actionlint"
 
   test-linux:
-    name: test (ubuntu)
+    name: test (ubuntu, hermetic)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - name: make executable
-        run: chmod +x devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: self-test
         run: ./tools/selftest.sh
       - name: catalog parity
         run: ./tools/check-parity.sh
 
   test-macos:
-    name: test (macos)
+    name: test (macos, hermetic)
     runs-on: macos-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - name: make executable
-        run: chmod +x devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: self-test
         run: ./tools/selftest.sh
-      - name: real install of tree and ripgrep
-        run: |
-          export DEVSETUP_STATE_DIR="$RUNNER_TEMP/devsetup-state"
-          mkdir -p "$DEVSETUP_STATE_DIR"
-          # The runner image may already ship these through Homebrew. Remove
-          # them so this exercises the real install path.
-          brew uninstall --formula tree ripgrep 2>/dev/null || true
-          ./devsetup.sh --phase 1 --yes --items shell.tree,shell.ripgrep
-          tree --version
-          rg --version
-          ./devsetup.sh --revert-plan | tee "$RUNNER_TEMP/revert.txt"
-          grep -q 'brew uninstall --formula tree' "$RUNNER_TEMP/revert.txt"
-          grep -q 'brew uninstall --formula ripgrep' "$RUNNER_TEMP/revert.txt"
-          ./devsetup.sh --revert-plan | grep -E 'brew uninstall --formula (tree|ripgrep)$' | sh -e
-          ! command -v tree
-          ! command -v rg
+      - name: catalog parity
+        run: ./tools/check-parity.sh
 
   test-windows:
     name: test (windows, ${{ matrix.shell }})
     runs-on: windows-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -76,29 +73,211 @@ jobs:
       run:
         shell: ${{ matrix.shell }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: self-test
         run: ./tools/selftest.ps1
+
+  analyze-windows:
+    name: analyze (PSScriptAnalyzer)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: install PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.22.0 -Force -Scope CurrentUser
+      - name: analyze devsetup.ps1 and tools/selftest.ps1
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($file in @('devsetup.ps1', 'tools/selftest.ps1')) {
+            $issues = Invoke-ScriptAnalyzer -Path $file -Severity Error
+            if ($issues) {
+              $issues | Format-Table -AutoSize | Out-String | Write-Host
+              $failed = $true
+            }
+          }
+          if ($failed) { exit 1 }
+          Write-Host 'PSScriptAnalyzer: no errors'
+
+  install-linux:
+    name: install (ubuntu, apt)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: remove preinstalled copies
+        run: sudo apt-get remove -y tree ripgrep || true
+      - name: install through devsetup
+        run: |
+          export DEVSETUP_STATE_DIR="$RUNNER_TEMP/devsetup-state"
+          mkdir -p "$DEVSETUP_STATE_DIR"
+          printf 'PHASE_0=DONE\n' > "$DEVSETUP_STATE_DIR/state"
+          ./devsetup.sh --phase 1 --yes --items shell.tree,shell.ripgrep
+          tree --version
+          rg --version
+      - name: revert through the printed plan
+        run: |
+          export DEVSETUP_STATE_DIR="$RUNNER_TEMP/devsetup-state"
+          ./devsetup.sh --revert-plan | tee "$RUNNER_TEMP/revert.txt"
+          grep -qE '^ *sudo apt-get remove -y tree$' "$RUNNER_TEMP/revert.txt"
+          grep -qE '^ *sudo apt-get remove -y ripgrep$' "$RUNNER_TEMP/revert.txt"
+          grep -E '^ *sudo apt-get remove -y (tree|ripgrep)$' "$RUNNER_TEMP/revert.txt" \
+            | sed 's/^ *//' | sh -e
+          if command -v tree >/dev/null 2>&1; then echo "tree is still installed"; exit 1; fi
+          if command -v rg >/dev/null 2>&1; then echo "rg is still installed"; exit 1; fi
+
+  install-macos:
+    name: install (macos, homebrew)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: remove preinstalled copies
+        run: |
+          brew uninstall --formula tree ripgrep 2>/dev/null || true
+      - name: install through devsetup
+        run: |
+          export DEVSETUP_STATE_DIR="$RUNNER_TEMP/devsetup-state"
+          mkdir -p "$DEVSETUP_STATE_DIR"
+          printf 'PHASE_0=DONE\n' > "$DEVSETUP_STATE_DIR/state"
+          ./devsetup.sh --phase 1 --yes --items shell.tree,shell.ripgrep
+          tree --version
+          rg --version
+      - name: revert through the printed plan
+        run: |
+          export DEVSETUP_STATE_DIR="$RUNNER_TEMP/devsetup-state"
+          ./devsetup.sh --revert-plan | tee "$RUNNER_TEMP/revert.txt"
+          grep -qE '^ *brew uninstall --formula tree$' "$RUNNER_TEMP/revert.txt"
+          grep -qE '^ *brew uninstall --formula ripgrep$' "$RUNNER_TEMP/revert.txt"
+          grep -E '^ *brew uninstall --formula (tree|ripgrep)$' "$RUNNER_TEMP/revert.txt" \
+            | sed 's/^ *//' | sh -e
+          if command -v tree >/dev/null 2>&1; then echo "tree is still installed"; exit 1; fi
+          if command -v rg >/dev/null 2>&1; then echo "rg is still installed"; exit 1; fi
+
+  install-windows:
+    name: install (windows, winget)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      DEVSETUP_SKIP_JQ_INSTALL: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: remove preinstalled copies
+        shell: pwsh
+        run: |
+          winget uninstall --id BurntSushi.ripgrep.MSVC --exact --silent --disable-interactivity 2>$null
+          winget uninstall --id sharkdp.fd --exact --silent --disable-interactivity 2>$null
+          exit 0
+      - name: install through devsetup
+        shell: pwsh
+        run: |
+          ./devsetup.ps1 -Phase 1 -Yes -Items 'shell.ripgrep,shell.fd'
+          if (-not (Get-Command rg -ErrorAction SilentlyContinue)) { throw 'rg was not installed' }
+          if (-not (Get-Command fd -ErrorAction SilentlyContinue)) { throw 'fd was not installed' }
+      - name: uninstall
+        if: always()
+        shell: pwsh
+        run: |
+          winget uninstall --id BurntSushi.ripgrep.MSVC --exact --silent --disable-interactivity
+          winget uninstall --id sharkdp.fd --exact --silent --disable-interactivity
 
   docs:
     name: docs (links and fenced blocks)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - name: relative links in markdown resolve
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: relative links in markdown resolve per file
         run: |
-          status=0
-          for md in *.md docs/*.md; do
-            grep -oE '\]\([^)#][^)]*\)' "$md" | sed 's/^](//; s/)$//' | while read -r link; do
-              case "$link" in http*|mailto:*) continue ;; esac
-              target="${link%%#*}"
-              [ -z "$target" ] && continue
-              if [ ! -e "$target" ]; then
-                echo "$md: broken link -> $link"
-                exit 1
-              fi
-            done || status=1
-          done
-          exit $status
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          from urllib.parse import unquote
+
+          root = Path.cwd()
+          files = sorted([p for p in root.glob('*.md')] + list((root / 'docs').rglob('*.md')))
+          inline_re = re.compile(
+              r'!?\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]+)'
+              r'(?:\s+(?:"[^"]*"|\'[^\']*\'|\([^)]*\)))?\s*\)'
+          )
+          definition_re = re.compile(r'^\s{0,3}\[([^\]]+)\]:\s*(<[^>]*>|\S+)')
+          reference_re = re.compile(r'!?\[([^\]]+)\]\[([^\]]*)\]')
+
+          def clean(target):
+              target = target.strip()
+              if target.startswith('<') and target.endswith('>'):
+                  target = target[1:-1].strip()
+              return unquote(target)
+
+          def ignored(target):
+              low = target.lower()
+              return (not target or target.startswith('#') or target.startswith('//')
+                      or low.startswith(('http:', 'https:', 'mailto:', 'tel:', 'data:', 'ftp:')))
+
+          def content_lines(text):
+              in_fence = False
+              fence = ''
+              for lineno, line in enumerate(text.splitlines(), 1):
+                  stripped = line.lstrip()
+                  if stripped.startswith('```') or stripped.startswith('~~~'):
+                      marker = stripped[:3]
+                      if not in_fence:
+                          in_fence, fence = True, marker
+                      elif marker == fence:
+                          in_fence = False
+                      continue
+                  if not in_fence:
+                      yield lineno, line
+
+          errors = []
+          for md in files:
+              text = md.read_text(encoding='utf-8')
+              lines = list(content_lines(text))
+              definitions = {}
+              targets = []
+              for lineno, line in lines:
+                  match = definition_re.match(line)
+                  if match:
+                      label = ' '.join(match.group(1).split()).casefold()
+                      definitions[label] = clean(match.group(2))
+                      targets.append((lineno, clean(match.group(2)), 'reference definition'))
+                  for match in inline_re.finditer(line):
+                      targets.append((lineno, clean(match.group(1)), 'inline link'))
+
+              for lineno, line in lines:
+                  for match in reference_re.finditer(line):
+                      label = ' '.join((match.group(2) or match.group(1)).split()).casefold()
+                      if label and label not in definitions:
+                          errors.append(f'{md.relative_to(root)}:{lineno}: '
+                                        f'reference [{label}] has no definition')
+
+              for lineno, target, kind in targets:
+                  if ignored(target):
+                      continue
+                  path = target.split('#', 1)[0].split('?', 1)[0]
+                  if not path:
+                      continue
+                  if path.startswith('/'):
+                      resolved = (root / path.lstrip('/')).resolve()
+                  else:
+                      resolved = (md.parent / path).resolve()
+                  try:
+                      resolved.relative_to(root.resolve())
+                  except ValueError:
+                      errors.append(f'{md.relative_to(root)}:{lineno}: '
+                                    f'{kind} escapes the repository: {target}')
+                      continue
+                  if not resolved.exists():
+                      errors.append(f'{md.relative_to(root)}:{lineno}: '
+                                    f'{kind} target does not exist: {target}')
+
+          if errors:
+              print('\n'.join(errors))
+              raise SystemExit(1)
+          print(f'checked {len(files)} markdown files: all relative links resolve')
+          PY
       - name: catalog reference is current
         run: ./tools/gen-catalog.sh | diff -u docs/catalog.md -

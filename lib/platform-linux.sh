@@ -88,27 +88,6 @@ install_snap() {
     return 1
 }
 
-install_chrome() {
-    local url="$1"
-    if has_cmd google-chrome || has_cmd google-chrome-stable; then
-        log_info "Chrome already installed"; return 0
-    fi
-    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] download and install Chrome from $url"; return 0; fi
-    info "Installing Google Chrome..."
-    local dir deb
-    dir=$(mktemp -d) || { log_error "could not create a temp dir"; return 1; }
-    deb="$dir/chrome.deb"
-    if ! curl -fsSL "$url" -o "$deb"; then
-        rm -rf "$dir"; log_error "could not download Chrome"; return 1
-    fi
-    if DEBIAN_FRONTEND=noninteractive run_sudo apt-get install -y "$deb"; then
-        rm -rf "$dir"; log_success "Chrome installed"; return 0
-    fi
-    rm -rf "$dir"
-    log_error "could not install Chrome"
-    return 1
-}
-
 # ── Updates ─────────────────────────────────────────────────────────────────
 upd_apt() {
     local pkg="$1" name="$2"

@@ -53,7 +53,10 @@ install of the same tools would:
 |---|---|
 | Running the whole thing as root | Refuses when `id -u` is 0; elevates only per-command |
 | Unattended "yes" from a pipe | `confirm` fails closed when stdin is not a terminal and `--yes` was not passed |
-| Mutable installer URLs | Repo-hosted installers resolve a **release tag** via the GitHub API and record it; the install fails loudly rather than falling back to a branch |
+| Mutable installer URLs | Vendor installers come from release tags or commit SHAs, not branches; the three that cannot be pinned are listed below with a pinned artifact instead |
+| Repo-hosted installers | Resolve a **release tag** via the GitHub API and record it; the install fails loudly rather than falling back to a branch |
+| A vendor script changing under a pin | A tag or commit is immutable: changed script content means a changed URL, which a release has to make deliberately |
+| Unverified direct download | The Chrome `.deb` is checked against the sha256 in Google's apt `Packages` index; an unreadable index or a mismatch fails closed |
 | Redirector URLs | `aka.ms` removed; Azure CLI installs through snap |
 | Predictable temp files | `mktemp -d` for downloaded packages, removed on both paths |
 | Broken apt state | A repository's `.list` is written only after its signing key downloads and is non-empty |
@@ -64,6 +67,44 @@ install of the same tools would:
 
 `--dry-run` prints every remote URL and every command it would run, so the whole
 plan is reviewable before execution.
+
+## Vendor installers and downloaded artifacts
+
+Pins travel with the release: `--update` reinstalls the pinned version until a
+new devsetup release moves the pin. Every remote URL devsetup fetches is listed
+here with its disposition.
+
+| URL or source | Used by | Disposition |
+|---|---|---|
+| `https://raw.githubusercontent.com/starship/starship/v1.27.0/install/install.sh` | Starship (Linux) | Pinned to tag `v1.27.0`; the installer is also passed `--version v1.27.0` |
+| `https://github.com/astral-sh/uv/releases/download/0.13.10/uv-installer.sh` | uv (Linux) | Pinned release asset (tag `0.13.10`) |
+| `https://raw.githubusercontent.com/Schniz/fnm/v1.39.0/.ci/install.sh` | fnm (Linux) | Pinned to tag `v1.39.0`; also passed `--release v1.39.0` |
+| `https://raw.githubusercontent.com/rust-lang/rustup/1.29.3/rustup-init.sh` | Rust (macOS, Linux) | Pinned to tag `1.29.3`; toolchains still come from rustup's signed release channel |
+| `https://raw.githubusercontent.com/ollama/ollama/v0.40.19/scripts/install.sh` | Ollama (Linux) | Pinned to tag `v0.40.19`; also passed `OLLAMA_VERSION=0.40.19` |
+| `https://github.com/jenv/jenv.git` | jenv (Linux) | Cloned with `--branch 0.6.0` from the catalog's `#0.6.0` fragment |
+| `https://raw.githubusercontent.com/Homebrew/install/e09ddecb4d4f4a3e776c00c62e010276133d1eed/install.sh` | Homebrew bootstrap (macOS) | Pinned by commit; refreshed with each release |
+| `jesseduffield/lazydocker` (`script-tag`) | lazydocker (Linux) | Release tag resolved from the GitHub API and recorded in state; no branch fallback |
+| `https://bun.sh/install` | Bun (Linux) | **Exception** — pinned artifact instead; see below |
+| `https://fly.io/install.sh` | flyctl (Linux) | **Exception** — pinned artifact instead; see below |
+| `https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb` | Chrome (Linux) | **Exception** — checksum verification instead; see below |
+
+Manual entries (`https://github.com/1jehuang/jcode`,
+`https://github.com/pyenv-win/pyenv-win`) are printed as instructions and never
+fetched or executed.
+
+### Exceptions: vendor installers that cannot be pinned
+
+| Installer | Why the script cannot be pinned | What is pinned instead |
+|---|---|---|
+| `https://bun.sh/install` | Bun serves the installer from its website; the release tags do not contain the script | The first argument is the release tag `bun-v1.4.5`, so the downloaded runtime is a fixed release |
+| `https://fly.io/install.sh` | fly.io serves the installer itself; no copy exists at a `flyctl` tag | The version argument is `v0.5.19`; the asset URL for that version comes from `api.fly.io` |
+| `https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb` | Google publishes only the `_current_` file name; there is no per-version URL | The `.deb` sha256 must match an entry for `google-chrome-stable` in `https://dl.google.com/linux/chrome/deb/dists/stable/main/binary-amd64/Packages`; the install stops if the index cannot be read or the digest differs |
+
+The Chrome check catches a corrupted or substituted download and a mismatch
+between the `.deb` and the metadata apt uses. The index is fetched over HTTPS
+from Google and is not signature-verified here, so it does not defend against a
+compromised Google CDN; upgrades that go through Google's apt repository are
+signature-verified by apt.
 
 ## What we will not do
 

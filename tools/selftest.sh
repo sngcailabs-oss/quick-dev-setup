@@ -3,8 +3,9 @@
 #
 #   ./tools/selftest.sh
 #
-# Everything runs in a throwaway HOME and state directory, so your real
-# dotfiles, saved progress and installed packages are never touched.
+# Everything runs in a throwaway HOME, state directory and PATH, so your real
+# dotfiles, saved progress and installed packages are never touched and a host
+# install cannot satisfy a check the harness is trying to exercise.
 # Nothing is installed: every install path is exercised through --dry-run,
 # except one negative test on Linux that is guaranteed to fail.
 set -uo pipefail
@@ -28,6 +29,83 @@ export DEVSETUP_STATE_DIR="$sandbox/state"
 export DEVSETUP_SKIP_JQ_INSTALL=1
 mkdir -p "$HOME" "$DEVSETUP_STATE_DIR"
 STATEF="$DEVSETUP_STATE_DIR/state"
+
+# ── hermetic PATH ───────────────────────────────────────────────────────────
+# A host that already has tree, ripgrep, uv-managed Python, OrbStack or AltTab
+# must not satisfy the checks this harness is trying to exercise. Build a
+# curated PATH from real system utilities plus fake package managers, and hide
+# the probed developer tools. Nothing outside the sandbox is written.
+fakebin="$sandbox/bin"
+mkdir -p "$fakebin" "$sandbox/apps" "$sandbox/jq-bootstrap-bin"
+
+host_jq=$(command -v jq 2>/dev/null || true)
+hidden=' apt apt-get apt-cache aws bat batcat brew dpkg fd fdfind fnm go java javac jenv ollama rg snap starship tree uv '
+for dir in /usr/bin /bin /usr/sbin /sbin; do
+    [[ -d "$dir" ]] || continue
+    for f in "$dir"/*; do
+        [[ -e "$f" ]] || continue
+        name="${f##*/}"
+        case "$hidden" in *" $name "*) continue ;; esac
+        [[ -e "$fakebin/$name" ]] || ln -s "$f" "$fakebin/$name" 2>/dev/null || true
+    done
+done
+# jq is devsetup's primary catalog reader. Keep the host's real binary when it
+# exists; the python3 fallback still has its own dedicated test.
+[[ -n "$host_jq" ]] && ln -sf "$host_jq" "$fakebin/jq"
+
+# Package managers answer "not installed" and pretend installs succeed, so the
+# dry-run plan is the only thing under test.
+cat > "$fakebin/brew" <<'SH'
+#!/usr/bin/env bash
+case "$1" in
+    list) exit 1 ;;
+    install) exit 0 ;;
+    shellenv|--prefix) exit 0 ;;
+    --version) printf 'Homebrew 4.0.0\n'; exit 0 ;;
+    *) exit 0 ;;
+esac
+SH
+cat > "$fakebin/apt-get" <<'SH'
+#!/usr/bin/env bash
+exit 0
+SH
+cat > "$fakebin/dpkg" <<'SH'
+#!/usr/bin/env bash
+exit 1
+SH
+cat > "$fakebin/snap" <<'SH'
+#!/usr/bin/env bash
+case "$1" in list) exit 1 ;; *) exit 0 ;; esac
+SH
+cat > "$fakebin/uv" <<'SH'
+#!/usr/bin/env bash
+case "$1 $2" in
+    "python list") exit 0 ;;
+    "python dir")  exit 0 ;;
+    "python install") exit 0 ;;
+    "python find") exit 1 ;;
+esac
+[[ "$1" == "--version" ]] && printf 'uv 0.9.0\n'
+exit 0
+SH
+cat > "$fakebin/fnm" <<'SH'
+#!/usr/bin/env bash
+case "$1" in
+    list) exit 0 ;;
+    install|default|env) exit 0 ;;
+esac
+[[ "$1" == "--version" ]] && printf 'fnm 1.38.0\n'
+exit 0
+SH
+chmod +x "$fakebin/brew" "$fakebin/apt-get" "$fakebin/dpkg" "$fakebin/snap" "$fakebin/uv" "$fakebin/fnm"
+
+PATH="$fakebin"
+export PATH
+# The platform layers add Homebrew by absolute path; skip that so the fake bin
+# is the whole story.
+export DEVSETUP_TEST_NO_PLATFORM_PATH=1
+# Point /Applications checks at an empty sandbox directory.
+export DEVSETUP_APP_PREFIX="$sandbox/apps"
 
 # shasum on macOS, sha256sum on Linux
 hash_of() {
@@ -82,6 +160,37 @@ if "$here/gen-catalog.sh" 2>/dev/null | diff -q "$root/docs/catalog.md" - >/dev/
     ok "docs/catalog.md is current"
 else
     bad "docs/catalog.md is current (run make catalog)"
+fi
+
+# ── fresh checkout ──────────────────────────────────────────────────────────
+# A clone must be runnable: the executable bit has to be in the git index, and
+# the tree it produces must run the entrypoint. checkout-index copies the index
+# (what a commit would contain) even when the working tree has local edits.
+if git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
+    bad_modes=$(git -C "$root" ls-files -s -- '*.sh' ':(exclude)lib/*.sh' \
+        | awk '$1 != "100755" { print $4 }')
+    check "every entrypoint and tool script is executable in git" "[ -z '$bad_modes' ]"
+
+    fresh="$sandbox/fresh"
+    mkdir -p "$fresh"
+    if git -C "$root" checkout-index -a --prefix="$fresh/" >/dev/null 2>&1; then
+        ( cd "$fresh" && ./devsetup.sh --version >"$sandbox/fresh-out.txt" 2>&1 )
+        fresh_rc=$?
+        check "fresh checkout runs ./devsetup.sh --version" \
+              "[ $fresh_rc -eq 0 ] && grep -q '1\.0\.0' '$sandbox/fresh-out.txt'"
+        if [[ -f "$fresh/quick-dev-setup.sh" ]]; then
+            ( cd "$fresh" && ./quick-dev-setup.sh --version >"$sandbox/fresh-wrapper.txt" 2>&1 )
+            wrapper_rc=$?
+            check "fresh checkout runs ./quick-dev-setup.sh --version" \
+                  "[ $wrapper_rc -eq 0 ] && grep -q '1\.0\.0' '$sandbox/fresh-wrapper.txt'"
+        else
+            skp "fresh checkout wrapper (quick-dev-setup.sh is not tracked yet)"
+        fi
+    else
+        bad "fresh checkout from the git index"
+    fi
+else
+    skp "fresh checkout executable check (not a git checkout)"
 fi
 
 # every capability must resolve on this OS or be explicitly marked unavailable

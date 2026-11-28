@@ -2,18 +2,19 @@
 # you can also type. `make` on its own prints this list.
 
 SHELL := /bin/bash
-.PHONY: help test test-sh lint parity audit dry-run catalog clean
+.PHONY: help test test-sh lint lint-actions parity audit dry-run catalog clean
 
 help:
 	@echo "devsetup"
 	@echo
-	@echo "  make test      run the self-test harness for this platform"
-	@echo "  make lint      shellcheck (bash) or a parse check (Windows)"
-	@echo "  make parity    validate catalog.json"
-	@echo "  make catalog   regenerate docs/catalog.md from catalog.json"
-	@echo "  make audit     read-only inventory of this machine"
-	@echo "  make dry-run   rehearse a standard install, change nothing"
-	@echo "  make clean     remove local test artefacts"
+	@echo "  make test         run the self-test harness for this platform"
+	@echo "  make lint         shellcheck (bash) or a parse check (Windows)"
+	@echo "  make lint-actions actionlint the GitHub workflows (if installed)"
+	@echo "  make parity       validate catalog.json"
+	@echo "  make catalog      regenerate docs/catalog.md from catalog.json"
+	@echo "  make audit        read-only inventory of this machine"
+	@echo "  make dry-run      rehearse a standard install, change nothing"
+	@echo "  make clean        remove local test artefacts"
 	@echo
 	@echo "macOS and Linux only; Windows: .\\tools\\selftest.ps1"
 
@@ -27,12 +28,15 @@ test:
 lint:
 	$(PWSH) -NoProfile -ExecutionPolicy Bypass -Command "$$e=$$null; [void][System.Management.Automation.Language.Parser]::ParseFile('devsetup.ps1',[ref]$$null,[ref]$$e); if ($$e.Count) { $$e; exit 1 } else { 'parse ok' }"
 else
-test: lint parity
+test: lint lint-actions parity
 	./tools/selftest.sh
 lint:
 	for f in devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh; do bash -n "$$f" || exit 1; done
 	shellcheck -S warning devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh
 endif
+
+lint-actions:
+	@if command -v actionlint >/dev/null 2>&1; then actionlint; else echo "actionlint not installed; skipping"; fi
 
 parity:
 	./tools/check-parity.sh

@@ -20,8 +20,8 @@
             },
             "linux": {
               "type": "script",
-              "package": "https://starship.rs/install.sh",
-              "extra": "-s -- -y"
+              "package": "https://raw.githubusercontent.com/starship/starship/v1.27.0/install/install.sh",
+              "extra": "-y --version v1.27.0"
             },
             "windows": {
               "type": "winget",
@@ -612,7 +612,7 @@
             },
             "linux": {
               "type": "script",
-              "package": "https://astral.sh/uv/install.sh"
+              "package": "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-installer.sh"
             },
             "windows": {
               "type": "winget",
@@ -663,8 +663,8 @@
             },
             "linux": {
               "type": "script",
-              "package": "https://fnm.vercel.app/install",
-              "extra": "--skip-shell"
+              "package": "https://raw.githubusercontent.com/Schniz/fnm/v1.39.0/.ci/install.sh",
+              "extra": "--skip-shell --release v1.39.0"
             },
             "windows": {
               "type": "winget",
@@ -749,7 +749,7 @@
             },
             "linux": {
               "type": "git-clone",
-              "package": "https://github.com/jenv/jenv.git",
+              "package": "https://github.com/jenv/jenv.git#0.6.0",
               "extra": "~/.jenv"
             },
             "windows": {
@@ -794,7 +794,8 @@
             },
             "linux": {
               "type": "script",
-              "package": "https://bun.sh/install"
+              "package": "https://bun.sh/install",
+              "extra": "bun-v1.4.5"
             },
             "windows": {
               "type": "winget",
@@ -834,13 +835,13 @@
           "install": {
             "macos": {
               "type": "script",
-              "package": "https://sh.rustup.rs",
-              "extra": "-y --no-modify-path"
+              "package": "https://raw.githubusercontent.com/rust-lang/rustup/1.29.3/rustup-init.sh",
+              "extra": "-y --no-modify-path --default-toolchain stable"
             },
             "linux": {
               "type": "script",
-              "package": "https://sh.rustup.rs",
-              "extra": "-y --no-modify-path"
+              "package": "https://raw.githubusercontent.com/rust-lang/rustup/1.29.3/rustup-init.sh",
+              "extra": "-y --no-modify-path --default-toolchain stable"
             },
             "windows": {
               "type": "winget",
@@ -1232,7 +1233,8 @@
             },
             "linux": {
               "type": "script",
-              "package": "https://fly.io/install.sh"
+              "package": "https://fly.io/install.sh",
+              "extra": "v0.5.19"
             },
             "windows": {
               "type": "winget",
@@ -1810,7 +1812,8 @@
             },
             "linux": {
               "type": "script",
-              "package": "https://ollama.com/install.sh"
+              "package": "https://raw.githubusercontent.com/ollama/ollama/v0.40.19/scripts/install.sh",
+              "extra": "OLLAMA_VERSION=0.40.19"
             },
             "windows": {
               "type": "winget",

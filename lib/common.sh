@@ -212,7 +212,12 @@ profile_override() {
 # ── PATH bootstrap ──────────────────────────────────────────────────────────
 # platform_bootstrap_path() adds the package manager and keg-only paths.
 bootstrap_path() {
-    platform_bootstrap_path
+    # The self-test builds a fake PATH so host installs cannot satisfy checks.
+    # The platform layers add Homebrew/linuxbrew paths by absolute location,
+    # which would put the host back on PATH; this test-only switch skips that.
+    if [[ "${DEVSETUP_TEST_NO_PLATFORM_PATH:-0}" != "1" ]]; then
+        platform_bootstrap_path
+    fi
     export PATH="$HOME/.local/share/fnm:$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.bun/bin:$HOME/go/bin:$HOME/.jenv/bin:$PATH"
     # uv can put its python3 shims outside ~/.local/bin when XDG_DATA_HOME is
     # customised. Ask uv where they are instead of assuming.
@@ -896,10 +901,22 @@ check_any_cmd() {
     return 1
 }
 
+# Test-only application prefix. Production leaves /Applications alone; the
+# self-test points this at an empty sandbox directory so an app the host has
+# already installed cannot hide the install path under test.
+app_path() {
+    local p="$1"
+    if [[ -n "${DEVSETUP_APP_PREFIX:-}" && "$p" == /Applications/* ]]; then
+        printf '%s/%s' "${DEVSETUP_APP_PREFIX%/}" "${p#/Applications/}"
+    else
+        printf '%s' "$p"
+    fi
+}
+
 check_any_path() {
     local p
     for p in ${1//|/ }; do
-        if [[ -e "$(expand_tilde "$p")" ]]; then return 0; fi
+        if [[ -e "$(app_path "$(expand_tilde "$p")")" ]]; then return 0; fi
     done
     return 1
 }
@@ -985,11 +1002,20 @@ human_mb() {
 
 
 install_script() {
-    local url="$1" name="$2" extra="${3:-}"
-    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] curl -fsSL $url | bash -s -- $extra"; return 0; fi
+    local url="$1" name="$2" extra="${3:-}" word envs="" args=""
+    # A NAME=value token is an installer environment variable, not an argument:
+    # Ollama's installer reads OLLAMA_VERSION from the environment and ignores
+    # arguments. Everything else is passed to the script after `bash -s --`.
+    for word in $extra; do
+        case "$word" in
+            [A-Z_][A-Z0-9_]*=*) envs="$envs $word" ;;
+            *)                  args="$args $word" ;;
+        esac
+    done
+    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] curl -fsSL $url |$envs bash -s --$args"; return 0; fi
     info "Installing $name from $url ..."
     # shellcheck disable=SC2086
-    if curl -fsSL "$url" | bash -s -- $extra; then
+    if curl -fsSL "$url" | env $envs bash -s -- $args; then
         log_success "$name installed"; return 0
     fi
     log_error "installer for $name failed"
@@ -1031,15 +1057,110 @@ install_script_tag() {
 }
 
 install_git_clone() {
-    local url="$1" name="$2" dest="${3:-}"
+    local url="$1" name="$2" dest="${3:-}" ref=""
+    # A clone can carry its pin in the URL fragment (repo.git#tag), so a
+    # catalog entry cannot silently follow a moving default branch.
+    if [[ "$url" == *#* ]]; then
+        ref="${url#*#}"
+        url="${url%%#*}"
+    fi
     if [[ -n "$dest" ]]; then dest=$(expand_tilde "$dest"); fi
     if [[ -d "$dest" ]]; then log_info "$name already installed"; return 0; fi
-    if [[ "$DRY_RUN" == "1" ]]; then info "[dry-run] git clone $url $dest"; return 0; fi
+    if [[ "$DRY_RUN" == "1" ]]; then
+        if [[ -n "$ref" ]]; then
+            info "[dry-run] git clone --depth 1 --branch $ref $url $dest"
+        else
+            info "[dry-run] git clone $url $dest"
+        fi
+        return 0
+    fi
     info "Installing $name..."
-    if git clone --depth 1 "$url" "$dest" >/dev/null 2>&1; then
+    local -a clone=(clone --depth 1)
+    if [[ -n "$ref" ]]; then clone+=(--branch "$ref"); fi
+    if git "${clone[@]}" "$url" "$dest" >/dev/null 2>&1; then
         log_success "$name installed"; return 0
     fi
     log_error "could not clone $name"
+    return 1
+}
+
+# ── Chrome .deb ─────────────────────────────────────────────────────────────
+# Google publishes only a `_current_` .deb, so the artifact cannot be pinned to
+# a version or a digest in catalog.json. Check the download against the sha256
+# Google publishes in its apt Packages index before installing it. If the
+# index cannot be read or the digest does not match, stop instead of installing
+# an unverified package (fail closed).
+CHROME_APT_INDEX="https://dl.google.com/linux/chrome/deb/dists/stable/main"
+
+file_sha256() {
+    if has_cmd sha256sum; then
+        sha256sum "$1" | awk '{print $1}'
+    elif has_cmd shasum; then
+        shasum -a 256 "$1" | awk '{print $1}'
+    else
+        return 1
+    fi
+}
+
+# One SHA256 line per published google-chrome-stable package stanza.
+chrome_index_sha256() {
+    local arch="$1" index tmp
+    index="$CHROME_APT_INDEX/binary-${arch}/Packages"
+    tmp=$(mktemp -d) || return 1
+    if ! curl -fsSL "$index" -o "$tmp/Packages" 2>/dev/null || [[ ! -s "$tmp/Packages" ]]; then
+        rm -rf "$tmp"
+        return 1
+    fi
+    awk '
+        /^Package: google-chrome-stable$/ { stable = 1; next }
+        /^$/ { stable = 0 }
+        stable && /^SHA256:/ { print $2 }
+    ' "$tmp/Packages"
+    rm -rf "$tmp"
+}
+
+install_chrome_deb() {
+    local url="$1" name="${2:-Google Chrome}" arch="amd64" dir deb want have
+    if has_cmd google-chrome || has_cmd google-chrome-stable; then
+        log_info "$name already installed"; return 0
+    fi
+    case "$url" in *_arm64.deb) arch="arm64" ;; esac
+    if [[ "$DRY_RUN" == "1" ]]; then
+        info "[dry-run] download $url"
+        info "[dry-run] verify sha256 against $CHROME_APT_INDEX/binary-${arch}/Packages"
+        info "[dry-run] sudo apt-get install -y <verified .deb>"
+        return 0
+    fi
+    info "Installing $name..."
+    dir=$(mktemp -d) || { log_error "could not create a temp dir"; return 1; }
+    deb="$dir/chrome.deb"
+    if ! curl -fsSL "$url" -o "$deb"; then
+        rm -rf "$dir"; log_error "could not download Chrome"; return 1
+    fi
+    if ! have=$(file_sha256 "$deb"); then
+        rm -rf "$dir"
+        log_error "no sha256 tool (sha256sum or shasum) — refusing to install an unverified Chrome"
+        return 1
+    fi
+    want=$(chrome_index_sha256 "$arch")
+    if [[ -z "$want" ]]; then
+        rm -rf "$dir"
+        log_error "could not read Google's apt Packages index — refusing to install an unverified Chrome"
+        warn "Install Chrome yourself, or add Google's apt repository and install google-chrome-stable."
+        return 1
+    fi
+    if ! printf '%s\n' "$want" | grep -qx "$have"; then
+        rm -rf "$dir"
+        log_error "Chrome download does not match Google's apt index (sha256 $have); not installing"
+        return 1
+    fi
+    if DEBIAN_FRONTEND=noninteractive run_sudo apt-get install -y "$deb"; then
+        rm -rf "$dir"
+        log_success "$name installed (sha256 verified against Google's apt index)"
+        return 0
+    fi
+    rm -rf "$dir"
+    log_error "could not install Chrome"
     return 1
 }
 
@@ -1508,7 +1629,7 @@ install_capability() {
         uv-py)          install_uv_py "$pkg" "$cap" ;;
         fnm-node)       install_fnm_node "$pkg" "$cap" ;;
         ollama-model)   install_ollama_model "$pkg" ;;
-        chrome)         install_chrome "$pkg" ;;
+        chrome)         install_chrome_deb "$pkg" "$name" ;;
         manual)         install_manual "$name" "$pkg" ;;
         action)         install_action "$pkg" ;;
         *)              log_warn "no installer for type '$type'"; return 1 ;;

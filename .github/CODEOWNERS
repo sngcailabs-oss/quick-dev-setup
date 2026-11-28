@@ -1,0 +1,9 @@
+# Default owner for everything. Replace @pravinasati with the org maintainer
+# team (@sngcailabs-oss/maintainers) once that team exists.
+* @pravinasati
+
+# Supply chain and automation need a maintainer review.
+/.github/ @pravinasati
+/tools/selftest.sh @pravinasati
+/tools/selftest.ps1 @pravinasati
+/catalog.json @pravinasati
