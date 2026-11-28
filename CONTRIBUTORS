@@ -1,0 +1,38 @@
+# Contributors
+
+Quick Dev Setup is built by the SNGCA Labs OSS maintainers and by people who send a
+fix, a catalog correction, a test, or a troubleshooting entry. This file lists those
+contributors. The original author is listed in [AUTHORS](AUTHORS); the people with
+merge access are in [MAINTAINERS.md](MAINTAINERS.md).
+
+## How to be added
+
+You are a contributor once a change of yours is merged. Being listed is not
+maintainership, and it carries no obligation.
+
+- **Add yourself in your first pull request.** Append a line to the list below, in
+  the same pull request as the change:
+
+  ```markdown
+  - Your Name (@your-github-handle) — what you worked on
+  ```
+
+  Use the name and handle you want public. A handle alone is fine.
+- **Or ask.** If you would rather not edit this file, say so in the pull request and
+  the maintainer who merges it will add you.
+- **Small changes count.** A one-line catalog fix, a typo in the setup guide, or a
+  reproducible bug report that led to a fix is enough. There is no size threshold.
+- **Consent matters.** Do not add another person unless they are a co-author on the
+  commit or have asked to be listed.
+- **Prefer to stay unlisted?** That is fine — say so and you will not be added. Your
+  commits still carry your authorship.
+- **Removal.** Ask and you will be removed, no questions asked.
+
+By being listed you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Contributors
+
+- Pravin Asati — original author, project lead
+
+_Community contributions are added here as they land. This list was empty at the
+first public release because the project was developed before it was published._

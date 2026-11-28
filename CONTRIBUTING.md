@@ -3,7 +3,11 @@
 Thanks for taking the time. This project is deliberately dependency-free: two
 scripts and a few test tools. You can contribute with no toolchain beyond a shell.
 
+By taking part — issues, pull requests, discussions — you agree to the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
 - [Ways to contribute](#ways-to-contribute)
+- [Community, support and direction](#community-support-and-direction)
 - [Before you start](#before-you-start)
 - [Running the tests](#running-the-tests)
 - [How the code fits together](#how-the-code-fits-together)
@@ -12,6 +16,7 @@ scripts and a few test tools. You can contribute with no toolchain beyond a shel
 - [House rules](#house-rules)
 - [Commits and pull requests](#commits-and-pull-requests)
 - [What reviewers look for](#what-reviewers-look-for)
+- [Licensing of contributions](#licensing-of-contributions)
 - [Releasing](#releasing)
 
 ---
@@ -31,13 +36,36 @@ Good first issues, roughly in order of effort:
 If you are reporting a bug, please include the output of `--audit` and the
 `setup-<timestamp>.log` path from the failed run. That is usually enough to find it.
 
+**Labels mean something.** Issues labelled `good first issue` are scoped to one
+file or one catalog entry and have their acceptance check written into the issue —
+they are the best place to start. `help wanted` marks work a maintainer has agreed
+to take but has no one assigned to. Platform problems carry `platform:macos`,
+`platform:linux` or `platform:windows`; pick one you can actually test on. Claim an
+issue with a short comment before you start so two people don't write the same
+patch, and ask in the issue before doing a large change.
+
+---
+
+## Community, support and direction
+
+| Document | Answers |
+|---|---|
+| [SUPPORT.md](SUPPORT.md) | Where to ask for help, and what response to expect |
+| [ROADMAP.md](ROADMAP.md) | What is being worked on now, next and later |
+| [GOVERNANCE.md](GOVERNANCE.md) | Who decides, and how a change gets approved |
+| [MAINTAINERS.md](MAINTAINERS.md) | Who maintains the project |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | How we treat each other, and how to report a problem |
+
+Participation is best-effort: there is no support contract and no guaranteed
+response time. See [SUPPORT.md](SUPPORT.md).
+
 ---
 
 ## Before you start
 
 ```sh
-git clone https://github.com/OWNER/devsetup.git
-cd devsetup
+git clone https://github.com/sngcailabs-oss/quick-dev-setup.git
+cd quick-dev-setup
 chmod +x devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh
 ```
 
@@ -81,6 +109,11 @@ during a dry run, a dotfile block that duplicates itself.
 ---
 
 ## How the code fits together
+
+The short version is below. The complete file map, the data flow from
+`catalog.json` to an install, and the module boundaries live in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — read that before a change that
+crosses more than one file.
 
 ```
 catalog.json           single source: phases, items, checks, per-OS installers
@@ -279,10 +312,29 @@ rather than editing the shared engine.
 
 ---
 
+## Licensing of contributions
+
+Quick Dev Setup is released under the [MIT License](LICENSE). Contributions are
+MIT-licensed **inbound = outbound**: by opening a pull request you agree that
+
+- the contribution is your own work, or you have the right to submit it, and
+- it is licensed to everyone under the same MIT terms as the rest of the project.
+
+There is no separate contributor licence agreement and no copyright assignment. If
+your employer owns the work you do, make sure you have permission before you
+contribute.
+
+If a contribution adapts code from another project, say so in the pull request and
+include that project's licence and attribution. We cannot merge code whose licence
+is incompatible with MIT, and we will not merge copied code without attribution.
+
+---
+
 ## Releasing
 
 1. Update `CHANGELOG.md` (move `Unreleased` into a version).
 2. Bump `VERSION` in `lib/common.sh` and `$Script:Version` in `devsetup.ps1`.
 3. `./tools/selftest.sh && ./tools/check-parity.sh && shellcheck -S warning devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh`
-4. Tag: `git tag -a v1.1.0 -m "v1.1.0" && git push --tags`.
+4. Tag: `git tag -a v1.0.0 -m "v1.0.0" && git push --tags`. `v1.0.0` is the first
+   public release; later releases follow the same pattern with their own version.
 5. Attach nothing: the scripts are the release. Users clone or pin a tag.

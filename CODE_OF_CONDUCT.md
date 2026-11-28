@@ -58,9 +58,28 @@ or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behaviour may be reported
-privately to the maintainers through GitHub (their profile contact, or the
-repository's private vulnerability reporting form). All complaints will be reviewed
-and investigated promptly and fairly.
+privately to the **SNGCA Labs OSS maintainers**, who run this project under the
+[sngcailabs-oss](https://github.com/sngcailabs-oss) GitHub organisation.
+
+- **Preferred:** a private report to the maintainers — use GitHub's private report
+  form at [github.com/sngcailabs-oss/quick-dev-setup/security/advisories/new](https://github.com/sngcailabs-oss/quick-dev-setup/security/advisories/new)
+  and put `Code of Conduct` in the title. Only the repository maintainers can see
+  it.
+- **Also fine:** contact any maintainer listed in [MAINTAINERS.md](MAINTAINERS.md)
+  through their GitHub profile, or the organisation owners listed at
+  [github.com/orgs/sngcailabs-oss/people](https://github.com/orgs/sngcailabs-oss/people).
+- **If the report concerns a maintainer**, send it to a different maintainer or to
+  the organisation owners. A maintainer who is the subject of a report takes no
+  part in handling it.
+
+Please do **not** open a public issue to report an incident, and do not post details
+of the incident in a public channel. There is no dedicated conduct email address;
+GitHub's private channels above are the contact.
+
+All complaints will be reviewed and investigated promptly and fairly. We aim to
+acknowledge a report within about a week, but this is a volunteer-maintained project
+and we cannot promise a specific resolution time. We will tell the reporter what we
+decided, to the extent we can without exposing anyone else's private information.
 
 All community leaders are obligated to respect the privacy and security of the
 reporter of any incident.
