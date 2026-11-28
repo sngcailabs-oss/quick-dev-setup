@@ -8,9 +8,10 @@ Short answers to the questions people ask before running Quick Dev Setup. The
 
 Yes, within its stated limits. It detects what is already installed and skips it,
 never uninstalls or downgrades anything, and writes a timestamped backup before
-editing your shell profile or global Git config. Those edits happen only inside
-`# >>> devsetup >>>` markers. Start with `--dry-run --yes` or `--audit` to see
-exactly what it would do.
+editing your shell profile. Shell-profile edits happen only inside
+`# >>> devsetup >>>` markers. Global Git settings (`user.name`, `user.email`) are
+set directly with `git config --global`, with no marked block and no backup.
+Start with `--dry-run --yes` or `--audit` to see exactly what it would do.
 
 ## Does it need `sudo`?
 
@@ -31,8 +32,9 @@ and re-queues anything that no longer matches reality.
 
 It creates progress, logs and profiles under `~/.local/state/devsetup`, a
 workspace under `~/developer/`, and a local database compose file when those
-items are selected. It edits your shell profile and global Git config only in a
-managed block, with a backup. It sends no telemetry. See
+items are selected. It edits your shell profile in a managed block, with a
+backup, and sets your global Git name and email directly with
+`git config --global`. It sends no telemetry. See
 [what it guarantees][guarantees].
 
 ## Which platforms are supported?

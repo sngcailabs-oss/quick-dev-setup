@@ -23,14 +23,17 @@ $sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ("devsetup-selftest-" + [
 $fakeHome = Join-Path $sandbox 'home'
 $stateDir = Join-Path $sandbox 'state'
 $fakeLocalAppData = Join-Path $sandbox 'localappdata'
-New-Item -ItemType Directory -Path $fakeHome, $stateDir, $fakeLocalAppData -Force | Out-Null
+$fakeAppData = Join-Path $sandbox 'appdata'
+New-Item -ItemType Directory -Path $fakeHome, $stateDir, $fakeLocalAppData, $fakeAppData -Force | Out-Null
 
-# Redirect the script's idea of "home" for the whole run. LOCALAPPDATA is
-# redirected too so PowerShell's module analysis cache cannot appear in the
-# working tree when USERPROFILE points at a throwaway directory.
+# Redirect the script's idea of "home" for the whole run. LOCALAPPDATA and
+# APPDATA are redirected too so PowerShell's module analysis cache cannot
+# appear in the working tree when USERPROFILE points at a throwaway directory,
+# and so the PATH refresh sees a directory on every platform.
 $env:USERPROFILE = $fakeHome
 $env:HOME = $fakeHome
 $env:LOCALAPPDATA = $fakeLocalAppData
+$env:APPDATA = $fakeAppData
 $env:DEVSETUP_STATE_DIR = $stateDir
 # The harness must not install jq from the network. The bootstrap path is
 # exercised below with a fake winget shim.
@@ -253,6 +256,8 @@ if ($env:OS -eq 'Windows_NT') {
     $r = Invoke-DevSetup @{ RevertPlan = $true }
     $env:Path = $oldPath
     Check '-RevertPlan prints a winget uninstall command' ($r.Out -match 'winget uninstall --id BurntSushi\.ripgrep\.MSVC --exact --accept-source-agreements')
+    Check '-RevertPlan puts the tool name on its own comment line' ($r.Out -match '(?m)^\s*#\s+\S')
+    Check '-RevertPlan prints the command on a line without the tool name' ($r.Out -match '(?m)^\s*winget uninstall --id BurntSushi\.ripgrep\.MSVC')
     Check '-RevertPlan lists only packages devsetup installed' (-not ($r.Out -match 'Starship\.Starship'))
     Check '-RevertPlan exits 0 with install history' ($r.Code -eq 0)
     Reset-State
@@ -285,6 +290,88 @@ Check 'revert command for npm globals' ($revertCmds -contains 'npm uninstall -g 
 $revertCmds = @(Get-RevertCommand 'git.precommit' 'uv-tool' 'pre-commit')
 Check 'revert command for uv tools' ($revertCmds -contains 'uv tool uninstall pre-commit')
 
+# The printed plan must be copy-pasteable: name on a comment line, then a
+# command-only line.
+$revertOut = (& { Write-RevertEntry 'ripgrep' @('winget uninstall --id BurntSushi.ripgrep.MSVC --exact') } 6>&1 | Out-String)
+$revertLines = @($revertOut -split "`r?`n" | Where-Object { $_ -ne '' })
+Check 'revert entry starts with a tool name comment' ($revertLines.Count -ge 2 -and $revertLines[0] -match '^\s+# ripgrep\s*$')
+Check 'revert entry puts the command on its own line' ($revertLines.Count -ge 2 -and $revertLines[1] -match '^\s+winget uninstall ' -and $revertLines[1] -notmatch '^\s+\S+\s+winget')
+
+# The normal path and -Import share one failure decision.
+$savedFailures = $Script:Failures
+$savedState = $Script:State
+$Script:Failures = @()
+$Script:State = @{}
+Check 'setup exit code is 0 with no failures' ((Get-SetupExitCode) -eq 0)
+$Script:Failures = @('git.delta')
+Check 'setup exit code is 1 when an item failed' ((Get-SetupExitCode) -eq 1)
+$Script:Failures = @()
+$Script:State = @{ 'PHASE_4' = 'FAILED' }
+Check 'setup exit code is 1 when a phase failed' ((Get-SetupExitCode) -eq 1)
+$Script:Failures = $savedFailures
+$Script:State = $savedState
+
+# ── post-install wiring ─────────────────────────────────────────────────────
+# Shadow git, git-lfs, delta and ollama with functions, so the test writes to
+# a log instead of the real Git config and never waits for a real service.
+$postLog = Join-Path $sandbox 'post-install.log'
+$oldPostLog = $env:FAKE_GIT_LOG
+$env:FAKE_GIT_LOG = $postLog
+function global:git {
+    param([Parameter(ValueFromRemainingArguments = $true)][object[]]$Rest)
+    $line = ($Rest -join ' ')
+    Add-Content -Path $env:FAKE_GIT_LOG -Value $line
+    if ($Rest.Count -eq 3 -and $Rest[0] -eq 'config' -and $Rest[1] -eq '--global' -and $Rest[2] -eq 'core.pager') {
+        $existing = @()
+        if (Test-Path $env:FAKE_GIT_LOG) { $existing = @(Get-Content -Path $env:FAKE_GIT_LOG) }
+        if ($existing -contains 'config --global core.pager delta') {
+            Write-Output 'delta'
+            $global:LASTEXITCODE = 0
+            return
+        }
+        $global:LASTEXITCODE = 1
+        return
+    }
+    $global:LASTEXITCODE = 0
+}
+function global:git-lfs { $global:LASTEXITCODE = 0 }
+function global:delta { $global:LASTEXITCODE = 0 }
+function global:ollama {
+    param([Parameter(ValueFromRemainingArguments = $true)][object[]]$Rest)
+    Add-Content -Path $env:FAKE_GIT_LOG -Value ("ollama " + ($Rest -join ' '))
+    $global:LASTEXITCODE = 0
+}
+try {
+    $Script:DryRun = $false
+    Invoke-PostInstall 'git.delta' 'delta'
+    Invoke-PostInstall 'git.delta' 'delta'
+    $postLines = @(Get-Content -Path $postLog)
+    Check 'post-install configures delta as the git pager' (($postLines | Where-Object { $_ -eq 'config --global core.pager delta' }).Count -eq 1)
+    Check 'post-install sets the delta diff filter' (($postLines | Where-Object { $_ -eq 'config --global interactive.diffFilter delta --color-only' }).Count -eq 1)
+    Check 'post-install sets delta navigation' (($postLines | Where-Object { $_ -eq 'config --global delta.navigate true' }).Count -eq 1)
+    Check 'post-install sets the zdiff3 conflict style' (($postLines | Where-Object { $_ -eq 'config --global merge.conflictStyle zdiff3' }).Count -eq 1)
+    Check 'post-install re-checks the pager on a second run' (($postLines | Where-Object { $_ -eq 'config --global core.pager' }).Count -eq 2)
+
+    Invoke-PostInstall 'git.lfs' 'Git LFS'
+    $postLines = @(Get-Content -Path $postLog)
+    Check 'post-install runs git lfs install' ([bool]($postLines | Where-Object { $_ -eq 'lfs install --skip-repo' }))
+
+    Invoke-PostInstall 'ollama' 'Ollama'
+    $postLines = @(Get-Content -Path $postLog)
+    Check 'post-install asks Ollama to start' ([bool]($postLines | Where-Object { $_ -eq 'ollama list' }))
+
+    Remove-Item $postLog -ErrorAction SilentlyContinue
+    $Script:DryRun = $true
+    Invoke-PostInstall 'git.delta' 'delta'
+    Check 'post-install writes nothing in a dry run' (-not (Test-Path $postLog))
+}
+finally {
+    $Script:DryRun = $false
+    Remove-Item Function:\git, Function:\git-lfs, Function:\delta, Function:\ollama -ErrorAction SilentlyContinue
+    if ($null -eq $oldPostLog) { Remove-Item Env:\FAKE_GIT_LOG -ErrorAction SilentlyContinue }
+    else { $env:FAKE_GIT_LOG = $oldPostLog }
+}
+
 # A hard failure must still record the outcome and the log path.
 $failDir = Join-Path $sandbox 'fail-state'
 New-Item -ItemType Directory -Path $failDir -Force | Out-Null
@@ -308,6 +395,41 @@ else {
     Skip 'failed run records failure (no log created)'
     Skip 'failed run records the log path (no log created)'
 }
+
+# -SelfUpdate must stop with a failure when upstream cannot be read. Run a
+# throwaway copy of the script so a regression can never rewrite the real
+# catalog.json.
+$selfRoot = Join-Path $sandbox 'self-update'
+New-Item -ItemType Directory -Path $selfRoot -Force | Out-Null
+$selfCopy = Join-Path $selfRoot 'devsetup.ps1'
+$selfCatalog = Join-Path $selfRoot 'catalog.json'
+Copy-Item $script $selfCopy
+Copy-Item (Join-Path $root 'catalog.json') $selfCatalog
+$selfHashBefore = (Get-FileHash $selfCatalog -Algorithm SHA256).Hash
+$selfWrapper = Join-Path $sandbox 'self-update-offline.ps1'
+$selfQuoted = $selfCopy.Replace("'", "''")
+Set-Content -Path $selfWrapper -Encoding UTF8 -Value @(
+    "function global:Invoke-RestMethod { throw 'offline' }",
+    "& '$selfQuoted' -SelfUpdate -Yes",
+    'exit $LASTEXITCODE'
+)
+$selfExe = (Get-Process -Id $PID).Path
+$selfStateDir = Join-Path $sandbox 'self-state'
+$oldSelfState = $env:DEVSETUP_STATE_DIR
+$env:DEVSETUP_STATE_DIR = $selfStateDir
+$selfOut = (& $selfExe -NoProfile -ExecutionPolicy Bypass -File $selfWrapper 2>&1 | Out-String)
+$selfCode = $LASTEXITCODE
+$env:DEVSETUP_STATE_DIR = $oldSelfState
+$selfHashAfter = (Get-FileHash $selfCatalog -Algorithm SHA256).Hash
+Check '-SelfUpdate exits 1 when upstream cannot be fetched' ($selfCode -eq 1)
+Check '-SelfUpdate reports the fetch failure' ($selfOut -match 'Could not fetch upstream version information')
+Check '-SelfUpdate does not rewrite catalog.json on failure' ($selfHashBefore -eq $selfHashAfter)
+$selfLog = Get-ChildItem (Join-Path $selfStateDir 'setup-*.log') -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime | Select-Object -Last 1
+if ($selfLog) {
+    Check '-SelfUpdate logs the failure' ((Get-Content $selfLog.FullName -Raw) -match 'run ended: self-update failed')
+}
+else { Skip '-SelfUpdate logs the failure (no log created)' }
 
 $runLog = Join-Path $sandbox 'run-end.log'
 Set-Content -Path $runLog -Value '' -Encoding UTF8
@@ -374,6 +496,11 @@ $expectedCount = 0
 # each one to that Int32 variable.
 foreach ($catPhase in $catalogData.phases) { $expectedCount += @($catPhase.items).Count }
 Check "catalog has $expectedCount capabilities" ($all.Count -eq $expectedCount)
+
+$postInstallCaps = @($all | Where-Object { $_.PostInstall } | ForEach-Object { $_.Capability })
+foreach ($cap in @('git.delta', 'git.lfs', 'llm.ollama')) {
+    Check "catalog wires post-install for $cap" ($postInstallCaps -contains $cap)
+}
 
 $unresolved = @()
 foreach ($it in $all) {

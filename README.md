@@ -9,7 +9,7 @@
 
 One interactive script for macOS, Linux, WSL and Windows. Pick how much you want,
 untick anything you don't, and rerun it whenever you need the rest. It never
-uninstalls anything and it never edits your dotfiles outside a marked block.
+uninstalls anything and it never edits your shell profile outside a marked block.
 
 ```
   Phase 2 of 11 · Git and GitHub
@@ -149,10 +149,10 @@ change every item in every phase afterwards.
 
 | Preset | Download | For |
 |---|---|---|
-| `starter` | ~3.5 GB | first machine, web or backend work |
-| `standard` | ~7 GB | day-to-day senior developer |
-| `full` | ~9 GB | maximum toolchain, no local models |
-| `ai` | ~16 GB | local language models |
+| `starter` | ~1.4 GB | first machine, web or backend work |
+| `standard` | ~3.7 GB | day-to-day senior developer |
+| `full` | ~8.2 GB | maximum toolchain, no local models |
+| `ai` | ~15.7 GB | local language models |
 | `custom` | — | pick everything yourself |
 
 ---
@@ -207,9 +207,11 @@ the troubleshooting — is in **[setup-guide.md](setup-guide.md)**. The
 **Creates** progress, logs and your profile under `~/.local/state/devsetup`
 (`%LOCALAPPDATA%\devsetup`), plus `~/developer/` and a local database compose file.
 
-**Edits**, always with a timestamped backup, always inside `# >>> devsetup >>>`
-markers: your shell profile (usually `~/.zshrc`; `.bash_profile` or `.bashrc`
-when `$SHELL` is bash) and `git config --global`.
+**Edits** your shell profile (usually `~/.zshrc`; `.bash_profile` or `.bashrc`
+when `$SHELL` is bash) inside a `# >>> devsetup >>>` block, after a timestamped
+backup. Git settings (`user.name`, `user.email`) are written directly with
+`git config --global`: they live in your normal Git config, not in a marked
+block, and no backup is taken for them.
 
 **Never**
 

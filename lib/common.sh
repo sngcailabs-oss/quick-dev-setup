@@ -2333,6 +2333,7 @@ OUTDATED_BREW=""
 OUTDATED_CASK=""
 OUTDATED_APT=""
 OUTDATED_SNAP=""
+OUTDATED_NPM=""
 
 word_in() {
     case " $2 " in
@@ -2343,7 +2344,7 @@ word_in() {
 
 # One query per backend instead of one per tool.
 collect_outdated() {
-    OUTDATED_BREW=""; OUTDATED_CASK=""; OUTDATED_APT=""; OUTDATED_SNAP=""
+    OUTDATED_BREW=""; OUTDATED_CASK=""; OUTDATED_APT=""; OUTDATED_SNAP=""; OUTDATED_NPM=""
     if has_cmd brew; then
         OUTDATED_BREW=$(brew outdated --quiet 2>/dev/null | tr '\n' ' ' || true)
         OUTDATED_CASK=$(brew outdated --cask --quiet 2>/dev/null | tr '\n' ' ' || true)
@@ -2353,6 +2354,12 @@ collect_outdated() {
     fi
     if has_cmd snap; then
         OUTDATED_SNAP=$(snap refresh --list 2>/dev/null | tail -n +2 | awk '{print $1}' | tr '\n' ' ' || true)
+    fi
+    if has_cmd npm; then
+        # `npm outdated` exits 1 when it finds anything, so keep the output and
+        # ignore the status. --parseable lines look like
+        #   <path>:<pkg>@<current>:<pkg>@<wanted>:<pkg>@<latest>:global
+        OUTDATED_NPM=$(npm outdated -g --parseable 2>/dev/null | tr '\n' ' ' || true)
     fi
 }
 
@@ -2376,6 +2383,12 @@ update_state_of() {
         cask)              if word_in "$pkg" "$OUTDATED_CASK"; then printf '1'; else printf '0'; fi ;;
         apt)               if word_in "$pkg" "$OUTDATED_APT"; then printf '1'; else printf '0'; fi ;;
         snap|snap-classic) if word_in "$pkg" "$OUTDATED_SNAP"; then printf '1'; else printf '0'; fi ;;
+        npm-g)
+            # Matches the Windows screen: no npm (or no output to compare) is
+            # "unknown", a listed package is an update, anything else is current.
+            if [[ -z "$OUTDATED_NPM" ]]; then printf '2'
+            elif printf '%s\n' "$OUTDATED_NPM" | tr ' ' '\n' | grep -qF -- "${pkg}@"; then printf '1'
+            else printf '0'; fi ;;
         script-tag)
             stored=$(get_state "TAG_${cap}")
             latest=$(latest_github_tag "$pkg")
@@ -2696,10 +2709,10 @@ pick_preset() {
     rule
     printf '  %s\n' "${DIM}You can still change every single item afterwards.${NC}"
     printf '\n'
-    printf '   1  Starter     ~3.5 GB   essentials only, best for a first machine\n'
-    printf '   2  Standard    ~7 GB     adds Java, databases, IntelliJ   %s\n' "${GREEN}(recommended)${NC}"
-    printf '   3  Full        ~9 GB     everything except local AI models\n'
-    printf '   4  AI          ~16 GB    Standard plus local language models\n'
+    printf '   1  Starter     ~1.4 GB   essentials only, best for a first machine\n'
+    printf '   2  Standard    ~3.7 GB   adds Java, databases, IntelliJ   %s\n' "${GREEN}(recommended)${NC}"
+    printf '   3  Full        ~8.2 GB   everything except local AI models\n'
+    printf '   4  AI          ~15.7 GB  Standard plus local language models\n'
     printf '   5  Custom      pick every item yourself\n'
     printf '\n'
 
@@ -2751,7 +2764,7 @@ run_preflight() {
     fi
 
     if (( free_gb > 0 )) && (( free_gb < 15 )); then
-        warn "Less than 15 GB free. A Standard install needs about 7 GB plus room to work."
+        warn "Less than 15 GB free. A Standard install needs about 4 GB plus room to work."
         if ! confirm "Continue anyway?"; then exit 3; fi
     fi
 
@@ -3676,10 +3689,10 @@ READ-ONLY MODES
   jq is installed first if it is missing, because catalog.json needs it.
 
 PRESETS
-  starter    ~3.5 GB   essentials only, best for a first machine
-  standard   ~7 GB     adds Java, databases, an IDE
-  full       ~9 GB     everything except local AI models
-  ai         ~16 GB    standard plus local language models
+  starter    ~1.4 GB   essentials only, best for a first machine
+  standard   ~3.7 GB   adds Java, databases, an IDE
+  full       ~8.2 GB   everything except local AI models
+  ai         ~15.7 GB  standard plus local language models
   custom     nothing preselected except the required items
 
 EXIT CODES

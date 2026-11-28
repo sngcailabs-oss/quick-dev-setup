@@ -88,10 +88,11 @@ Progress, logs and exported profiles live under `~/.local/state/devsetup`
 (`%LOCALAPPDATA%\devsetup` on Windows). The script creates a workspace under
 `~/developer/` and a local database compose file when those items are selected.
 
-Edits to your shell profile and global Git config are always written with a
-timestamped backup and only inside `# >>> devsetup >>>` markers. Nothing is
-uninstalled or downgraded, and a dry run persists nothing. The [README][readme]
-has the full list of guarantees.
+Edits to your shell profile are always written with a timestamped backup and
+only inside `# >>> devsetup >>>` markers. Your global Git identity
+(`user.name`, `user.email`) is written directly with `git config --global`; it
+has no marked block and no backup. Nothing is uninstalled or downgraded, and a
+dry run persists nothing. The [README][readme] has the full list of guarantees.
 
 ## Tests and CI
 

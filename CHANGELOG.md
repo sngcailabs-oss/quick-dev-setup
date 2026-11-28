@@ -7,11 +7,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-### Changed
+### Fixed
 
-- Unpinned `lang.python` and `lang.node` installs now take the newest upstream
-  stable/LTS release at install time. `catalog.json` keeps a snapshot only as the
-  offline fallback; `--pin` still selects an exact version.
+- Unpinned `lang.python` and `lang.node` installs now resolve the newest upstream
+  stable/LTS release at install time. Before this, the `catalog.json` snapshot was
+  substituted before the installer ran, so a new machine could get the
+  release-time version. The snapshot is now only the offline fallback, and
+  `--pin` still selects an exact version.
+- The Bash update screen now detects outdated npm globals with
+  `npm outdated -g`, so they are marked update-available as they already were on
+  Windows.
 
 ## [1.0.0] - 2026-11-29
 
@@ -94,10 +99,9 @@ macOS guide; both remain in the parent repository and are untouched.
 
 ### Changed
 
-- Python and Node.js now install the newest supported runtime instead of a
-  hardcoded version: `py:latest` resolves the latest stable CPython through
-  `uv` and installs it with `--default`; `node:lts` resolves the latest Node.js
-  LTS through `fnm`. Capability keys are now `lang.python` and `lang.node`;
+- Python and Node.js are requested by keyword instead of a hardcoded version:
+  `py:latest` installs through `uv` with `--default`, and `node:lts` installs
+  through `fnm`. Capability keys are now `lang.python` and `lang.node`;
   old profile keys (`lang.python312`, `lang.node22`, `lang.java21`) are
   migrated on import, keeping their old version as a pin.
 - Project checks now read `.python-version`, `requires-python`, `.nvmrc` and

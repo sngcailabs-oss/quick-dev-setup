@@ -1206,6 +1206,69 @@ function Install-Manual {
     return $true
 }
 
+# -- Post-install wiring -----------------------------------------------------
+# Some tools need one command after the installer before they are usable.
+# This mirrors platform_post_install in lib/platform-linux.sh and
+# lib/platform-macos.sh. It runs only after a successful install, never in a
+# dry run, and is safe to repeat: an existing delta pager is left alone.
+function Invoke-PostInstall {
+    param($Action, $Name)
+    if (-not $Action -or $Script:DryRun) { return }
+    switch ($Action) {
+        'git.delta' {
+            if (-not (Get-Command delta -ErrorAction SilentlyContinue)) { return }
+            if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return }
+            $configured = $false
+            try {
+                $pager = (& git config --global core.pager 2>$null | Out-String).Trim()
+                $configured = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($pager))
+            }
+            catch { $configured = $false }
+            if (-not $configured) {
+                & git config --global core.pager delta 2>$null
+                & git config --global interactive.diffFilter 'delta --color-only' 2>$null
+                & git config --global delta.navigate true 2>$null
+                & git config --global merge.conflictStyle zdiff3 2>$null
+                Success 'Git configured to use delta'
+            }
+        }
+        'git.lfs' {
+            if (-not (Get-Command git-lfs -ErrorAction SilentlyContinue)) { return }
+            if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return }
+            & git lfs install --skip-repo 2>$null | Out-Null
+            Success 'Git LFS filters installed'
+        }
+        'ollama' {
+            if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) { return }
+            & ollama list 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                # Windows installs Ollama as a service or a login app; start
+                # whichever exists, then wait for the API like the Bash side.
+                if (Get-Service ollama -ErrorAction SilentlyContinue) {
+                    try { Start-Service ollama -ErrorAction Stop } catch { }
+                }
+                else {
+                    $app = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama app.exe'
+                    if (Test-Path $app) {
+                        try { Start-Process -FilePath $app -ErrorAction Stop | Out-Null } catch { }
+                    }
+                }
+            }
+            $waited = 0
+            while ($true) {
+                & ollama list 2>$null | Out-Null
+                if ($LASTEXITCODE -eq 0) { break }
+                Start-Sleep -Seconds 2
+                $waited += 2
+                if ($waited -ge 30) {
+                    Warn "$Name is installed but not answering yet; model pulls may fail."
+                    break
+                }
+            }
+        }
+    }
+}
+
 function Install-Capability {
     param($cap, $name)
     $r = Resolve-Capability $cap
@@ -1316,6 +1379,14 @@ function Get-RevertCommand {
     return $lines
 }
 
+function Write-RevertEntry {
+    param($Name, $Commands)
+    # Name on a comment line, then one command per line, so the output can be
+    # copied into a shell directly.
+    Write-Host "    # $Name"
+    foreach ($cmd in $Commands) { Write-Host "    $cmd" }
+}
+
 function Invoke-RevertPlan {
     $attributed = $false
     foreach ($k in $Script:State.Keys) {
@@ -1348,9 +1419,7 @@ function Invoke-RevertPlan {
                 Write-Host "  $p. $(Get-PhaseTitle $p)" -ForegroundColor White
                 $printedPhase = $true
             }
-            foreach ($cmd in $cmds) {
-                Write-Host ('    {0,-28} {1}' -f $it.Name, $cmd)
-            }
+            Write-RevertEntry $it.Name $cmds
             $found++
         }
     }
@@ -2242,11 +2311,15 @@ function Invoke-Phase {
                 $Script:Failures += $it.Capability
             }
             else {
-                if (-not (Install-Extras $it.Capability)) {
+                $extrasOk = Install-Extras $it.Capability
+                if (-not $extrasOk) {
                     $failed = $true
                     $Script:Failures += "$($it.Capability) (extra version)"
                 }
                 if (-not $Script:DryRun) {
+                    if ($extrasOk -and $it.PostInstall) {
+                        Invoke-PostInstall $it.PostInstall $it.Name
+                    }
                     $r = Resolve-Capability $it.Capability
                     if ($it.Capability -eq 'git.identity' -and ($Script:NeedsInput -contains 'Git identity')) {
                         continue
@@ -2754,6 +2827,16 @@ function Show-Summary {
 }
 
 # -- Setup driver ------------------------------------------------------------
+# One answer for "did this setup run fail?", shared by the normal path and
+# -Import so an imported run cannot exit 0 after a failed install.
+function Get-SetupExitCode {
+    if ($Script:Failures.Count -gt 0) { return 1 }
+    for ($i = 0; $i -le 11; $i++) {
+        if ((Get-PhaseStatus $i) -eq 'FAILED') { return 1 }
+    }
+    return 0
+}
+
 function Invoke-Setup {
     param([bool]$AskPreset)
 
@@ -3010,7 +3093,10 @@ if ($Items) {
 }
 if ($Audit)   { Invoke-Audit; exit 0 }
 if ($SelfUpdate) {
-    Invoke-SelfUpdate | Out-Null
+    if (-not (Invoke-SelfUpdate)) {
+        Write-RunLog 'self-update failed'
+        exit 1
+    }
     Write-RunLog 'self-update complete'
     exit 0
 }
@@ -3063,6 +3149,7 @@ if ($PSBoundParameters.ContainsKey('Phase')) {
 if ($Import) {
     if (-not (Invoke-ImportProfile $Import)) { exit 1 }
     Invoke-Setup $false
+    if ((Get-SetupExitCode) -ne 0) { exit 1 }
     exit 0
 }
 
@@ -3084,9 +3171,7 @@ else {
     Show-Menu
 }
 
-if ($Script:Failures.Count -gt 0) { exit 1 }
-for ($i = 0; $i -le 11; $i++) { if ((Get-PhaseStatus $i) -eq 'FAILED') { exit 1 } }
-exit 0
+exit (Get-SetupExitCode)
 }
 finally {
     if ($Script:TrackRunEnd -and -not $Script:RunLogged) {

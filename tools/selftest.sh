@@ -824,6 +824,39 @@ check "dry-run update prints a rehearsal message" \
 check "dry-run update never claims tools were updated" \
       "! grep -qE 'selected tool\\(s\\) updated\\.' '$sandbox/update-dry.txt'"
 
+# ── npm-global update detection ─────────────────────────────────────────────
+# The Bash update screen must mark npm globals like the Windows one does. Drive
+# update_state_of directly with a fake npm that reports one outdated package.
+npmin="$sandbox/npmbin"
+mkdir -p "$npmin"
+cat > "$npmin/npm" <<'SH'
+#!/usr/bin/env bash
+if [[ "$1" == "outdated" ]]; then
+    printf '/usr/lib/node_modules/opencode-ai:opencode-ai@1.0.0:opencode-ai@1.0.0:opencode-ai@2.0.0:global\n'
+    exit 1
+fi
+exit 0
+SH
+chmod +x "$npmin/npm"
+npm_test="$sandbox/update-npm.sh"
+cat > "$npm_test" <<'EOS'
+set -uo pipefail
+DEVSETUP_SOURCE_ONLY=1
+export DEVSETUP_SOURCE_ONLY
+. "$ROOT/lib/common.sh"
+LOG_FILE=/dev/null
+HOME="${HOME:-$PWD}"
+collect_outdated
+printf 'outdated=%s\n' "$(update_state_of npm-g opencode-ai)"
+printf 'current=%s\n' "$(update_state_of npm-g shellcheck)"
+EOS
+PATH="$npmin:$PATH" ROOT="$root" HOME="$sandbox/home" bash "$npm_test" \
+    >"$sandbox/npm-update.txt" 2>&1
+check "npm-global update is marked update-available" \
+      "grep -qx 'outdated=1' '$sandbox/npm-update.txt'"
+check "an npm-global absent from npm outdated is not flagged" \
+      "grep -qx 'current=0' '$sandbox/npm-update.txt'"
+
 # ── preset escalation ───────────────────────────────────────────────────────
 printf 'PHASE_0=DONE\nPHASE_4=DONE\nPRESET=standard\n' > "$STATEF"
 "$script" --preset full --verify >/dev/null 2>&1
@@ -890,7 +923,7 @@ else
     reset_state
     run --dry-run --yes --preset full --phase 7
     check "Linux uses the DBeaver snap" "grep -q 'snap install dbeaver-ce' '$sandbox/out.txt'"
-    check "Linux uses the Ulauncher snap" "grep -q 'snap install ulauncher' '$sandbox/out.txt'"
+    check "Linux uses the manual Ulauncher install" "grep -q 'Ulauncher has no unattended installer on Linux' '$sandbox/out.txt'"
     check "Linux leaves macOS-only Rectangle out" "! grep -q 'rectangle' '$sandbox/out.txt'"
     check "Linux leaves macOS-only mas out" "! grep -q 'brew install mas' '$sandbox/out.txt'"
     reset_state

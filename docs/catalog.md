@@ -47,7 +47,7 @@ default for one run or profile.
 | `shell.tree` | tree | 1 | `brew tree` | `apt tree` | built-in | `cmd:tree` | `cmd:tree` |
 | `shell.jq` | jq | 1 | `brew jq` | `apt jq` | `winget jqlang.jq` | `cmd:jq` | `cmd:jq` |
 | `shell.htop` | htop | 1 | `brew htop` | `apt htop` | — | `cmd:htop` | `na` |
-| `shell.tldr` | tldr | 1 | `brew tldr` | `apt tldr` | `winget tldr-pages.tlrc` | `cmd:tldr` | `cmd:tldr` |
+| `shell.tldr` | tldr | 1 | `brew tldr` | `snap tldr` | `winget tldr-pages.tlrc` | `cmd:tldr` | `cmd:tldr` |
 | `shell.tmux` | tmux | 1 | `brew tmux` | `apt tmux` | — | `cmd:tmux` | `na` |
 | `shell.zoxide` | zoxide | 1 | `brew zoxide` | `apt zoxide` | `winget ajeetdsouza.zoxide` | `cmd:zoxide` | `cmd:zoxide` |
 | `shell.wget` | wget | 1 | `brew wget` | `apt wget` | — | `cmd:wget` | `na` |
@@ -82,7 +82,7 @@ default for one run or profile.
 | `lang.jenv` | jenv | 2 | `brew jenv` | `git clone` | — | `cmd:jenv` | `na` |
 | `lang.go` | Go | 2 | `brew go` | `snap go` | `winget GoLang.Go` | `cmd:go` | `cmd:go` |
 | `lang.bun` | Bun | 2 | `brew bun` | `script` | `winget Oven-sh.Bun` | `cmd:bun` | `cmd:bun` |
-| `lang.pyenv` | pyenv | 3 | `brew pyenv` | `apt pyenv` | manual | `cmd:pyenv` | `cmd:pyenv` |
+| `lang.pyenv` | pyenv | 3 | `brew pyenv` | `git clone` | manual | `cmd:pyenv` | `cmd:pyenv` |
 | `lang.rust` | Rust | 3 | `script` | `script` | `winget Rustlang.Rustup` | `cmd:cargo` | `cmd:cargo` |
 
 ## Phase 4 — Node.js and AI agents
@@ -111,8 +111,8 @@ default for one run or profile.
 | `ops.k9s` | k9s | 3 | `brew k9s` | `snap k9s` | `winget Derailed.k9s` | `cmd:k9s` | `cmd:k9s` |
 | `ops.terraform` | Terraform | 3 | `brew terraform` | `apt terraform` | `winget Hashicorp.Terraform` | `cmd:terraform` | `cmd:terraform` |
 | `ops.flyctl` | flyctl | 3 | `brew flyctl` | `script` | `winget Fly-io.flyctl` | `cmd:flyctl` | `cmd:flyctl` |
-| `ops.gcloud` | Google Cloud SDK | 3 | `brew --cask google-cloud-sdk` | `snap google-cloud-sdk` | `winget Google.CloudSDK` | `cmd:gcloud` | `cmd:gcloud` |
-| `ops.azure` | Azure CLI | 3 | `brew azure-cli` | `snap azure-cli` | `winget Microsoft.AzureCLI` | `cmd:az` | `cmd:az` |
+| `ops.gcloud` | Google Cloud SDK | 3 | `brew --cask google-cloud-sdk` | `snap google-cloud-cli` | `winget Google.CloudSDK` | `cmd:gcloud` | `cmd:gcloud` |
+| `ops.azure` | Azure CLI | 3 | `brew azure-cli` | `apt azure-cli` | `winget Microsoft.AzureCLI` | `cmd:az` | `cmd:az` |
 
 ## Phase 6 — Databases and local HTTPS
 
@@ -141,7 +141,7 @@ default for one run or profile.
 | `app.rectangle` | Rectangle | 3 | `brew --cask rectangle` | — | — | `app:/Applications/Rectangle.app` | `na` |
 | `app.alt-tab` | AltTab | 3 | `brew --cask alt-tab` | — | — | `app:/Applications/AltTab.app` | `na` |
 | `app.dbeaver` | DBeaver CE | 3 | — | `snap dbeaver-ce` | `winget DBeaver.DBeaver.Community` | `app:/snap/bin/dbeaver-ce` | `any:cmd:dbeaver\|app:C:\Program Files\DBeaver\dbeaver.exe\|app:%LOCALAPPDATA%\DBeaver\dbeaver.exe` |
-| `app.ulauncher` | Ulauncher | 3 | — | `snap ulauncher` | — | `cmd:ulauncher` | `na` |
+| `app.ulauncher` | Ulauncher | 3 | — | manual | — | `cmd:ulauncher` | `na` |
 | `macos.mas` | mas | 3 | `brew mas` | — | — | `cmd:mas` | `na` |
 | `macos.swiftlint` | SwiftLint | 3 | `brew swiftlint` | — | — | `cmd:swiftlint` | `na` |
 | `macos.xcbeautify` | xcbeautify | 3 | `brew xcbeautify` | — | — | `cmd:xcbeautify` | `na` |

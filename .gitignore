@@ -1,4 +1,6 @@
 # Runtime and local state
+.agents/
+skills-lock.json
 *.log
 *.tmp
 *.bak

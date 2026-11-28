@@ -220,7 +220,7 @@
               "package": "tldr"
             },
             "linux": {
-              "type": "apt",
+              "type": "snap",
               "package": "tldr"
             },
             "windows": {
@@ -816,8 +816,9 @@
               "package": "pyenv"
             },
             "linux": {
-              "type": "apt",
-              "package": "pyenv"
+              "type": "git-clone",
+              "package": "https://github.com/pyenv/pyenv.git#v2.8.15",
+              "extra": "~/.pyenv"
             },
             "windows": {
               "type": "manual",
@@ -1256,7 +1257,7 @@
             },
             "linux": {
               "type": "snap",
-              "package": "google-cloud-sdk",
+              "package": "google-cloud-cli",
               "extra": "--classic"
             },
             "windows": {
@@ -1278,9 +1279,8 @@
               "package": "azure-cli"
             },
             "linux": {
-              "type": "snap",
-              "package": "azure-cli",
-              "extra": "--classic"
+              "type": "apt",
+              "package": "azure-cli"
             },
             "windows": {
               "type": "winget",
@@ -1710,7 +1710,7 @@
           "capability": "app.ulauncher",
           "name": "Ulauncher",
           "size_mb": 20,
-          "description": "keyboard launcher for Linux desktops",
+          "description": "keyboard launcher for Linux desktops (install from the official .deb)",
           "tier": "3",
           "check": "cmd:ulauncher",
           "check_windows": "na",
@@ -1719,8 +1719,8 @@
               "type": "na"
             },
             "linux": {
-              "type": "snap",
-              "package": "ulauncher"
+              "type": "manual",
+              "package": "No apt or snap package: download ulauncher_*_all.deb from https://github.com/Ulauncher/ulauncher/releases/latest and run sudo apt install ./ulauncher_*_all.deb"
             },
             "windows": {
               "type": "na"

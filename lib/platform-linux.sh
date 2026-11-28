@@ -49,6 +49,12 @@ platform_bootstrap_path() {
     if [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
         eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
     fi
+    # pyenv is cloned into ~/.pyenv (there is no pyenv package in Ubuntu), so
+    # add its bin directory before any check runs in a later session.
+    if [[ -d "$HOME/.pyenv/bin" ]]; then
+        export PYENV_ROOT="$HOME/.pyenv"
+        export PATH="$PYENV_ROOT/bin:$PATH"
+    fi
 }
 
 platform_pkg_installed() {
@@ -122,7 +128,7 @@ upd_chrome() {
 platform_preflight() {
     if [[ "$DRY_RUN" == "1" ]]; then
         info "[dry-run] sudo apt-get update"
-        info "[dry-run] add third-party repositories for GitHub CLI, Kubernetes and HashiCorp"
+        info "[dry-run] add third-party repositories for GitHub CLI, Kubernetes, HashiCorp, eza and Azure CLI"
         if ! has_cmd apt-get; then
             warn "apt-get was not found; a real run would stop here."
         fi
@@ -222,9 +228,21 @@ add_apt_repo() {
 }
 
 ensure_linux_repos() {
-    local arch codename
+    local arch codename os_id azure_suite
     arch=$(dpkg --print-architecture 2>/dev/null || printf 'amd64')
     codename=$(. /etc/os-release 2>/dev/null && printf '%s' "${VERSION_CODENAME:-stable}")
+    os_id=$(. /etc/os-release 2>/dev/null && printf '%s' "${ID:-}")
+
+    azure_suite="$codename"
+    case "$codename" in
+        noble|jammy|bookworm) ;;
+        *)
+            # Microsoft publishes azure-cli for the Debian and Ubuntu releases
+            # above, not for every newer suite. Its own installer falls back to
+            # bookworm on Debian and jammy on Ubuntu; match that here.
+            if [[ "$os_id" == "debian" ]]; then azure_suite="bookworm"; else azure_suite="jammy"; fi
+            ;;
+    esac
 
     # Expected fingerprints were read from the keys these URLs served. GitHub CLI
     # has two primary keys in its keyring (the older one and the rotated one).
@@ -246,6 +264,22 @@ ensure_linux_repos() {
         "deb [signed-by=/etc/apt/keyrings/hashicorp.gpg] https://apt.releases.hashicorp.com ${codename} main" \
         "D55C0D1AC78A8D8126CB631CFC9CA96ACA026560"
 
+    # eza is missing from some supported suites (Debian 12, for example). Its
+    # maintainer publishes one apt repository that covers Debian and Ubuntu.
+    add_apt_repo "eza" \
+        "https://raw.githubusercontent.com/eza-community/eza/main/deb.asc" \
+        "/etc/apt/sources.list.d/eza.list" \
+        "deb [signed-by=/etc/apt/keyrings/eza.gpg] https://deb.gierens.de stable main" \
+        "1548BC8A4B4D2688F9B0DAF7EC29E2090CE3FD43"
+
+    # Azure CLI has no official snap. Microsoft ships it through its own apt
+    # repository; use the suite fallback computed above for newer releases.
+    add_apt_repo "microsoft-azure" \
+        "https://packages.microsoft.com/keys/microsoft.asc" \
+        "/etc/apt/sources.list.d/microsoft-azure.list" \
+        "deb [arch=${arch} signed-by=/etc/apt/keyrings/microsoft-azure.gpg] https://packages.microsoft.com/repos/azure-cli/ ${azure_suite} main" \
+        "BC528686B50D79E339D3721CEB3E94ADBE1229CF"
+
     DEBIAN_FRONTEND=noninteractive run_sudo apt-get update >/dev/null 2>&1 || true
 }
 
@@ -265,6 +299,15 @@ fi
 if [ -d "$HOME/.jenv" ]; then
   export PATH="$HOME/.jenv/bin:$PATH"
   eval "$(jenv init -)"
+fi
+
+# Python versions (pyenv, cloned by devsetup)
+if [ -d "$HOME/.pyenv" ]; then
+  export PYENV_ROOT="$HOME/.pyenv"
+  export PATH="$PYENV_ROOT/bin:$PATH"
+  if command -v pyenv >/dev/null 2>&1; then
+    eval "$(pyenv init -)"
+  fi
 fi
 
 # zsh plugins installed by apt
@@ -350,6 +393,13 @@ platform_post_install() {
             if has_cmd git-lfs && has_cmd git; then
                 git lfs install --skip-repo >/dev/null 2>&1 || true
                 log_success "Git LFS filters installed"
+            fi
+            ;;
+        lang.pyenv)
+            if [[ -d "$HOME/.pyenv/bin" ]]; then
+                export PYENV_ROOT="$HOME/.pyenv"
+                export PATH="$PYENV_ROOT/bin:$PATH"
+                log_success "pyenv ready; restart your shell to load its shims"
             fi
             ;;
         git.delta)

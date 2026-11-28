@@ -165,10 +165,10 @@ Beginners press Enter. Everyone else has a verb.
 ### 2. How much do you want
 
 ```
-   1  Starter     ~3.5 GB   essentials only, best for a first machine
-   2  Standard    ~7 GB     adds Java, databases, an IDE   (recommended)
-   3  Full        ~9 GB     everything except local AI models
-   4  AI          ~16 GB    Standard plus local language models
+   1  Starter     ~1.4 GB   essentials only, best for a first machine
+   2  Standard    ~3.7 GB   adds Java, databases, an IDE   (recommended)
+   3  Full        ~8.2 GB   everything except local AI models
+   4  AI          ~15.7 GB  Standard plus local language models
    5  Custom      pick every item yourself
 ```
 
@@ -242,19 +242,19 @@ The run ends with a progress table, a health summary, any failures with retry in
 | `~/developer/data-stack/docker-compose.yml` | Local database stack |
 | `~/developer/Brewfile` (`winget-apps.json`) | Reproducible snapshot |
 
-**Edits, with a backup taken first**
+**Edits, with a timestamped backup for the shell profile**
 
 | Path | Change |
 |---|---|
-| `~/.zshrc` (or `.bash_profile`/`.bashrc` when `$SHELL` is bash) / PowerShell profile | One block between `# >>> devsetup >>>` markers |
-| `git config --global` | `user.name`, `user.email`, delta pager, `pull.rebase` |
+| `~/.zshrc` (or `.bash_profile`/`.bashrc` when `$SHELL` is bash) / PowerShell profile | One block between `# >>> devsetup >>>` markers, after a timestamped backup |
+| `git config --global` | `user.name` and `user.email`, written directly with no marked block and no backup |
 | macOS `defaults` | Only the items you tick in Phase 10 |
 
 **Never**
 
 - deletes a file of yours
 - uninstalls or downgrades anything (cleanup clears *caches* only, never `autoremove`)
-- edits a dotfile outside the marked block
+- edits your shell profile outside the marked block (the only other direct change is `user.name`/`user.email` in your global Git config)
 - replaces a symlinked dotfile (`~/.zshrc -> ~/dotfiles/zshrc` is written *through*, not over)
 - overwrites an existing SSH key
 - persists anything during `--dry-run`, including `--reset`
@@ -322,7 +322,7 @@ Install mode only ever adds. Updating is a separate screen, because "update" is 
 What it does:
 
 - Lists **only installed** tools that this script knows how to upgrade.
-- **Pre-ticks** the ones with a known newer version (`brew outdated`, `apt list --upgradable`, `snap refresh --list`). Everything else is left alone until you ask for it.
+- **Pre-ticks** the ones with a known newer version (`brew outdated`, `apt list --upgradable`, `snap refresh --list`, `npm outdated -g`). Everything else is left alone until you ask for it.
 - Asking for a specific few is the normal case: `none`, then the numbers you want.
 - Never removes, never downgrades.
 
@@ -366,7 +366,7 @@ There is no selection here. Without this, nothing else can install.
 
 > The macOS Command Line Tools installer is a GUI dialog. The script launches it, polls until it completes, and only then continues — no "please re-run the script" dance.
 
-### Phase 1 — Comfortable terminal (~120 MB)
+### Phase 1 — Comfortable terminal (~60 MB)
 
 | Tool | Size | Tier | What it gives you |
 |---|---|---|---|
@@ -406,7 +406,7 @@ Not on Windows: `htop`, `tmux`, `wget` (use `curl.exe`), and the three zsh plugi
 
 Identity and the SSH key live here, not at the end, so you can clone on day one.
 
-### Phase 3 — Languages (~800 MB)
+### Phase 3 — Languages (~2 GB)
 
 | Tool | Size | Tier | Note |
 |---|---|---|---|
@@ -482,7 +482,7 @@ manager.
 
 `jcode` is the one tool with no package entry on Linux or Windows, so the script prints the install instruction and asks you to confirm rather than guessing a download URL. `--verify` re-checks it on the next run.
 
-### Phase 5 — Containers, Kubernetes and cloud (~1.6 GB)
+### Phase 5 — Containers, Kubernetes and cloud (~2.7 GB)
 
 | Tool | Size | Tier | Note |
 |---|---|---|---|
@@ -539,7 +539,7 @@ DBeaver on Linux/Windows, TablePlus on macOS, Ulauncher on Linux and Raycast on
 macOS. Windows substitutes PowerToys/Windows Terminal for Warp, Raycast and
 iTerm2, which are not available there.
 
-### Phase 8 — Local AI models (~7 GB, preset `ai` only)
+### Phase 8 — Local AI models (~7.5 GB, preset `ai` only)
 
 | Item | Size |
 |---|---|
@@ -579,10 +579,10 @@ default, with tier `3` and `multiple_versions: false`.
 
 | Preset | Phases included | Download | Who it is for |
 |---|---|---|---|
-| `starter` | everything tagged tier 1 + required | ~3.5 GB | first machine, web or backend work |
-| `standard` | + tier 2 | ~7 GB | day-to-day senior developer |
-| `full` | + tier 3 | ~9 GB | maximum toolchain, no local models |
-| `ai` | + tier 4 | ~16 GB | local language models |
+| `starter` | everything tagged tier 1 + required | ~1.4 GB | first machine, web or backend work |
+| `standard` | + tier 2 | ~3.7 GB | day-to-day senior developer |
+| `full` | + tier 3 | ~8.2 GB | maximum toolchain, no local models |
+| `ai` | + tier 4 | ~15.7 GB | local language models |
 | `custom` | required items only | — | you want to pick everything |
 
 ---
