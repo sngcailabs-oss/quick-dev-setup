@@ -5,19 +5,6 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Fixed
-
-- Unpinned `lang.python` and `lang.node` installs now resolve the newest upstream
-  stable/LTS release at install time. Before this, the `catalog.json` snapshot was
-  substituted before the installer ran, so a new machine could get the
-  release-time version. The snapshot is now only the offline fallback, and
-  `--pin` still selects an exact version.
-- The Bash update screen now detects outdated npm globals with
-  `npm outdated -g`, so they are marked update-available as they already were on
-  Windows.
-
 ## [1.0.0] - 2026-11-29
 
 First public release. This is the cross-platform rewrite under the Quick Dev Setup
@@ -121,6 +108,23 @@ macOS guide; both remain in the parent repository and are untouched.
 
 These were found by review and by the test harnesses:
 
+- Unpinned `lang.python` and `lang.node` installs now resolve the newest upstream
+  stable/LTS release at install time. Before this, the `catalog.json` snapshot was
+  substituted before the installer ran, so a new machine could get the
+  release-time version. The snapshot is now only the offline fallback, and
+  `--pin` still selects an exact version.
+- The Bash update screen now detects outdated npm globals with
+  `npm outdated -g`, so they are marked update-available as they already were on
+  Windows.
+- `SECURITY.md` now lists all five apt repositories (GitHub CLI, Kubernetes,
+  HashiCorp, eza and Microsoft's Azure CLI repository), including the eza key
+  served from a mutable `main` branch, and states that Azure CLI no longer comes
+  from snap. A self-test fails when a repository URL or fingerprint in
+  `lib/platform-linux.sh` is missing from the policy.
+- Log paths in the docs include the process id; the guarantee sections name the
+  delta pager settings and Git LFS filters that are written to the global Git
+  config; `setup-guide.md` matches the catalog on cleanup tier, `pyenv-win`,
+  OrbStack and the Windows app substitutions.
 - Bash read-only, dry-run, `--phase`, `--verify` and `--update` modes now
   bootstrap `jq` at startup instead of requiring it beforehand. If that install
   fails, they fall back to `python3`; a host with neither reader reports an
@@ -212,17 +216,15 @@ These were found by review and by the test harnesses:
 
 ### Verified
 
-- `tools/selftest.sh` on macOS 27 arm64: 95 passed, 0 failed, 6 skipped.
+- `tools/selftest.sh` on macOS 27 arm64: 130 passed, 0 failed, 6 skipped.
 - `tools/check-parity.sh`: `catalog.json` is valid, with 88 capabilities across 11
   phases. It checks the catalog schema only. It does not compare the Bash and
   PowerShell implementations.
-- CI is configured to run the self-tests on Ubuntu, macOS and Windows. The Windows
-  harness (`tools/selftest.ps1`) runs under PowerShell 7 and Windows PowerShell
-  5.1. No local Windows result is claimed for this release.
-- CI is configured with real package-manager install and revert jobs: `apt` and
-  Homebrew for `tree` + `ripgrep`, and `winget` for `ripgrep` + `fd`. This release
-  note does not record a passing run of those jobs; check the CI run on the
-  release commit.
+- CI run [46195464669](https://github.com/sngcailabs-oss/quick-dev-setup/actions/runs/46195464669)
+  is green on Ubuntu, macOS and Windows. That includes both self-test harnesses
+  (PowerShell 7 and Windows PowerShell 5.1), the `apt`, Homebrew and `winget`
+  install/revert jobs, `shellcheck` and `actionlint`, PSScriptAnalyzer, and the
+  docs link check.
 - WSL is covered by a manual checklist, not by CI.
 
 ### Security

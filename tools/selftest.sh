@@ -163,6 +163,18 @@ else
     bad "docs/catalog.md is current (run make catalog)"
 fi
 
+# The security policy must list every apt repository the Linux layer adds, with
+# the fingerprint it pins, or the policy silently stops describing what runs.
+repos_block=$(awk '/^ensure_linux_repos\(\)/{f=1} f{print} f&&/^}/{exit}' "$root/lib/platform-linux.sh")
+undocumented=""
+for url in $(printf '%s\n' "$repos_block" | sed -nE 's/^[[:space:]]*"(https:\/\/[^"]+)"[[:space:]]*\\$/\1/p'); do
+    grep -qF "$url" "$root/SECURITY.md" || undocumented="$undocumented $url"
+done
+for fp in $(printf '%s\n' "$repos_block" | grep -oE '[0-9A-F]{40}' | sort -u); do
+    grep -qF "$fp" "$root/SECURITY.md" || undocumented="$undocumented $fp"
+done
+check "every apt repository URL and fingerprint is in SECURITY.md" "[ -z '$undocumented' ]"
+
 # ── fresh checkout ──────────────────────────────────────────────────────────
 # A clone must be runnable: the executable bit has to be in the git index, and
 # the tree it produces must run the entrypoint. checkout-index copies the index

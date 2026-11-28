@@ -58,7 +58,7 @@ install of the same tools would:
 | Repo-hosted installers | Resolve a **release tag** via the GitHub API and record it; the install fails loudly rather than falling back to a branch. The lookup is trust on first use (see below) |
 | A vendor script changing under a pin | A commit SHA does not move. A tag can be re-pointed upstream, and devsetup does not compare installer content against a stored hash, so a changed tag is not detected automatically; a release has to review the upstream change before it moves a pin |
 | Corrupted direct download | The Chrome `.deb` is checked against the sha256 in Google's apt `Packages` index; an unreadable index or a mismatch fails closed. Both files come from `dl.google.com` over HTTPS, so this detects corruption and mismatches, not a substituted or compromised CDN (see below) |
-| Redirector URLs | `aka.ms` removed; Azure CLI installs through snap |
+| Third-party apt repositories | Five repositories are added on Debian and Ubuntu: GitHub CLI, Kubernetes, HashiCorp, eza and Microsoft's Azure CLI repository. Each one is written only after its signing key matches a pinned fingerprint. Azure CLI no longer goes through the `aka.ms` redirector or snap (see [Apt signing keys](#apt-signing-keys)) |
 | Predictable temp files | `mktemp -d` for downloaded packages, removed on both paths |
 | Broken apt state | A repository's `.list` is written only after its signing key downloads, is non-empty and has the pinned primary-key fingerprints (see [Apt signing keys](#apt-signing-keys)) |
 | Network-reachable databases | The local data stack binds to `127.0.0.1` |
@@ -89,9 +89,10 @@ installer drops the ticket.
 
 ## Apt signing keys
 
-Debian and Ubuntu installs add three third-party apt repositories: GitHub CLI,
-Kubernetes and HashiCorp. For each one, devsetup downloads the signing key over
-HTTPS to a temp file and reads its primary-key fingerprints with
+Debian and Ubuntu installs add five third-party apt repositories: GitHub CLI,
+Kubernetes, HashiCorp, eza and Microsoft's Azure CLI repository. For each one,
+devsetup downloads the signing key over HTTPS to a temp file and reads its
+primary-key fingerprints with
 `gpg --show-keys --with-colons`. The key is installed to `/etc/apt/keyrings/` only
 when that set matches the fingerprints pinned in `lib/platform-linux.sh`. The
 `.list` file that makes apt use the repository is written after the check, so a
@@ -111,6 +112,14 @@ mismatch leaves apt unchanged.
   pinned. The Kubernetes pin is for the v1.34 repository line in its URL. The v1.34
   key served on that date is byte-for-byte the v1.31 key, so its fingerprint did not
   change.
+- The eza key URL points at the `main` branch of a raw GitHub URL, so the URL can
+  change under us. The URL is not the pin: the downloaded key must still match the
+  eza fingerprint, and any other key skips that repository instead of being
+  trusted.
+- The Azure CLI repository serves `${codename}`, or Microsoft's own fallback
+  (`bookworm` on Debian, `jammy` on Ubuntu) for suites Microsoft does not publish
+  yet. The key fingerprint is pinned, so the fallback changes which package set is
+  offered, not who signed it.
 - A repository whose `.list` file already exists is not touched again. A machine
   set up by an earlier version keeps the Kubernetes v1.31 line and any keyring written
   before this change until those files are removed or updated by hand.
@@ -146,6 +155,8 @@ fallback. Every remote URL devsetup fetches is listed here with its disposition.
 | `https://cli.github.com/packages/githubcli-archive-keyring.gpg` | GitHub CLI apt repository (Linux) | Signing key checked against pinned fingerprints `2C6106201985B60E6C7AC87323F3D4EA75716059` and `7F38BBB59D064DBCB3D84D725612B36462313325` (the two primary keys in the vendor's keyring). A mismatch skips the repository. See [Apt signing keys](#apt-signing-keys) |
 | `https://pkgs.k8s.io/core:/stable:/v1.34/deb/Release.key` | Kubernetes apt repository (Linux) | Signing key checked against pinned fingerprint `DE15B14486CD377B9E876E1A234654DA9A296436`. A mismatch skips the repository. See [Apt signing keys](#apt-signing-keys) |
 | `https://apt.releases.hashicorp.com/gpg` | HashiCorp apt repository (Linux) | Signing key checked against pinned fingerprint `D55C0D1AC78A8D8126CB631CFC9CA96ACA026560`. A mismatch skips the repository. See [Apt signing keys](#apt-signing-keys) |
+| `https://raw.githubusercontent.com/eza-community/eza/main/deb.asc` | eza apt repository (Linux) | **Mutable URL, pinned key** — fetched from the `main` branch, but the key must match pinned fingerprint `1548BC8A4B4D2688F9B0DAF7EC29E2090CE3FD43`. A branch change that serves a different key skips the repository. See [Apt signing keys](#apt-signing-keys) |
+| `https://packages.microsoft.com/keys/microsoft.asc` | Azure CLI apt repository (Linux) | Signing key checked against pinned fingerprint `BC528686B50D79E339D3721CEB3E94ADBE1229CF`. A mismatch skips the repository. See [Apt signing keys](#apt-signing-keys) |
 | `https://endoflife.date/api/*.json` | Version prompts and `--self-update` | Read-only version feed. It changes which version is offered, not the code that runs |
 
 Manual entries (`https://github.com/1jehuang/jcode`,
