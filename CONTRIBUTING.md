@@ -34,7 +34,7 @@ Good first issues, roughly in order of effort:
 | A test for a behaviour that is currently only assumed | `tools/` |
 
 If you are reporting a bug, please include the output of `--audit` and the
-`setup-<timestamp>.log` path from the failed run. That is usually enough to find it.
+`setup-<timestamp>-<pid>.log` path from the failed run. That is usually enough to find it.
 
 **Labels mean something.** Issues labelled `good first issue` are scoped to one
 file or one catalog entry and have their acceptance check written into the issue —
@@ -89,7 +89,7 @@ Everything runs in a throwaway home directory and installs nothing.
 And the linter:
 
 ```sh
-shellcheck -S warning devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh
+shellcheck -S warning devsetup.sh quick-dev-setup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh
 ```
 
 Optionally, exercise the other platform's resolver from your machine:

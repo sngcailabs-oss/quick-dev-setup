@@ -17,7 +17,7 @@
 
 - [ ] `./tools/selftest.sh` passes (macOS/Linux) or `.\tools\selftest.ps1` (Windows)
 - [ ] `./tools/check-parity.sh` passes
-- [ ] `shellcheck -S warning devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh` is clean
+- [ ] `shellcheck -S warning devsetup.sh quick-dev-setup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh` is clean
 - [ ] New or changed behaviour has a test, or I explained why it cannot have one
 - [ ] `setup-guide.md` updated if behaviour, a phase or a platform difference changed
 - [ ] `CHANGELOG.md` has an entry under `## [Unreleased]` (create the section at the top if it is missing)

@@ -210,8 +210,10 @@ the troubleshooting — is in **[setup-guide.md](setup-guide.md)**. The
 **Edits** your shell profile (usually `~/.zshrc`; `.bash_profile` or `.bashrc`
 when `$SHELL` is bash) inside a `# >>> devsetup >>>` block, after a timestamped
 backup. Git settings (`user.name`, `user.email`) are written directly with
-`git config --global`: they live in your normal Git config, not in a marked
-block, and no backup is taken for them.
+`git config --global`, along with the delta pager settings when delta is
+selected and no pager is set, and Git LFS filters when Git LFS is selected.
+They live in your normal Git config, not in a marked block, and no backup is
+taken for them.
 
 **Never**
 
@@ -327,9 +329,12 @@ prove who pushed the tag.
 
 ## Maintainers and contact
 
-Maintained by the quick-dev-setup contributors. Use GitHub issues for bugs and
-feature requests. For security reports, use GitHub's private vulnerability reporting
-(Security → Report a vulnerability); there is no email address to keep current.
+Maintained by the SNGCA Labs OSS maintainers; see [MAINTAINERS.md](MAINTAINERS.md)
+and [GOVERNANCE.md](GOVERNANCE.md). Use GitHub issues for bugs and feature
+requests, and [SUPPORT.md](SUPPORT.md) for where to ask. For security reports,
+use GitHub's private vulnerability reporting (Security → Report a vulnerability)
+as described in [SECURITY.md](SECURITY.md); there is no email address to keep
+current.
 
 ## Contributing
 
@@ -339,6 +344,9 @@ the guide explains exactly which ones.
 
 This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). Security
 issues: see [SECURITY.md](SECURITY.md), please don't open a public issue.
+
+The direction and the people are in [ROADMAP.md](ROADMAP.md), [AUTHORS](AUTHORS)
+and [CONTRIBUTORS](CONTRIBUTORS).
 
 ---
 

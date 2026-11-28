@@ -76,11 +76,11 @@ The platform layer is split because the shells, package managers and profile
 files genuinely differ. The catalog and UI are **not** forked: `catalog.json`
 is the only copy of the item data, and both scripts read it. Bash prefers
 `jq` and tries to install it at startup when missing (Homebrew on macOS,
-`apt`/`snap` on Linux, `winget` on Windows). Read-only and dry-run commands try
-that same install, but never start Homebrew, Xcode or `apt` from scratch; if the
-install cannot complete they fall back to `python3`, and stop with an actionable
-message if neither reader is available. `--help`, `--version` and `--reset`
-never install anything.
+`apt`/`snap` on Linux); the PowerShell script does the same with `winget` on
+Windows. Read-only and dry-run commands try that same install, but never start
+Homebrew, Xcode or `apt` from scratch; if the install cannot complete they fall
+back to `python3`, and stop with an actionable message if neither reader is
+available. `--help`, `--version` and `--reset` never install anything.
 
 ---
 
@@ -247,14 +247,14 @@ The run ends with a progress table, a health summary, any failures with retry in
 | Path | Change |
 |---|---|
 | `~/.zshrc` (or `.bash_profile`/`.bashrc` when `$SHELL` is bash) / PowerShell profile | One block between `# >>> devsetup >>>` markers, after a timestamped backup |
-| `git config --global` | `user.name` and `user.email`, written directly with no marked block and no backup |
+| `git config --global` | `user.name` and `user.email`; delta pager settings when delta is selected and no pager is set; Git LFS filters when Git LFS is selected — all written directly with no marked block and no backup |
 | macOS `defaults` | Only the items you tick in Phase 10 |
 
 **Never**
 
 - deletes a file of yours
 - uninstalls or downgrades anything (cleanup clears *caches* only, never `autoremove`)
-- edits your shell profile outside the marked block (the only other direct change is `user.name`/`user.email` in your global Git config)
+- edits your shell profile outside the marked block (the other direct edits are global Git settings, and macOS `defaults` only if you tick Phase 10)
 - replaces a symlinked dotfile (`~/.zshrc -> ~/dotfiles/zshrc` is written *through*, not over)
 - overwrites an existing SSH key
 - persists anything during `--dry-run`, including `--reset`
@@ -389,7 +389,7 @@ There is no selection here. Without this, nothing else can install.
 | zsh-syntax-highlighting | 1 MB | 1 | colours as you type |
 | zsh-completions | 2 MB | 2 | more tab completions |
 
-Not on Windows: `htop`, `tmux`, `wget` (use `curl.exe`), and the three zsh plugins — PowerShell predicts and completes on its own. `tree` is already built in (`tree.com`), and `pyenv-win` is a manual install because it has no maintained winget package.
+Not on Windows: `htop`, `tmux`, `wget` (use `curl.exe`), and the three zsh plugins — PowerShell predicts and completes on its own. `tree` is already built in (`tree.com`).
 
 ### Phase 2 — Git and GitHub (~100 MB)
 
@@ -423,6 +423,9 @@ Identity and the SSH key live here, not at the end, so you can clone on day one.
 
 Python and Node.js install the newest stable/LTS at run time; the versions in
 `catalog.json` are the offline fallback. Pass `--pin` for an exact major.
+
+On Windows, `pyenv-win` is a manual install because it has no maintained winget
+package.
 
 `uv` replaces `pyenv` for the normal case because it downloads a prebuilt Python in seconds. `pyenv` stays available for repositories pinned to something old.
 
@@ -498,7 +501,9 @@ manager.
 | Google Cloud SDK | 500 MB | 3 | |
 | Azure CLI | 400 MB | 3 | |
 
-On Windows, OrbStack does not exist; Docker Desktop is the default and now tier 1. On Linux, `docker.io` from apt is used instead of either.
+On Windows, OrbStack is not available; Docker Desktop (tier 3) is the only
+container option in the catalog. On Linux, `docker.io` from apt is used instead
+of either.
 
 ### Phase 6 — Databases and local HTTPS (~180 MB)
 
@@ -536,8 +541,8 @@ The catalog does not force one tool per task across operating systems. Where the
 best choice differs, one capability key resolves to the native pick: Homebrew's
 current Go and AWS CLI v2 on macOS, the official Go and AWS CLI snaps on Linux,
 DBeaver on Linux/Windows, TablePlus on macOS, Ulauncher on Linux and Raycast on
-macOS. Windows substitutes PowerToys/Windows Terminal for Warp, Raycast and
-iTerm2, which are not available there.
+macOS. Windows skips Warp, Raycast and iTerm2; the catalog does not install
+PowerToys or Windows Terminal in their place.
 
 ### Phase 8 — Local AI models (~7.5 GB, preset `ai` only)
 
@@ -566,7 +571,7 @@ so they are not reachable from the network, all with health checks and named vol
 |---|---|---|
 | Trust the local CA | 2 | `mkcert -install` |
 | macOS tweaks | 3 | see the revert table below |
-| Cleanup | 1 | clears package caches and old temp files |
+| Cleanup | 3 | clears package caches and old temp files |
 
 ### Phase 11 — Custom tools
 
@@ -981,6 +986,11 @@ Everything from the old script that was worth keeping — the data stack, delta 
 | [CHANGELOG.md](CHANGELOG.md) | what changed in each release |
 | [SECURITY.md](SECURITY.md) | threat model and how to report an issue |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | community expectations |
+| [GOVERNANCE.md](GOVERNANCE.md) | who decides what, and how |
+| [MAINTAINERS.md](MAINTAINERS.md) | who maintains the project |
+| [SUPPORT.md](SUPPORT.md) | where to ask for help and what to expect |
+| [ROADMAP.md](ROADMAP.md) | what is being worked on now, next and later |
+| [AUTHORS](AUTHORS), [CONTRIBUTORS](CONTRIBUTORS) | who wrote and maintains it |
 | `tools/selftest.sh`, `tools/selftest.ps1` | the test harnesses |
 | `tools/check-parity.sh` | catalog.json schema check |
 | [docs/catalog.md](docs/catalog.md) | every capability and the package each OS uses |

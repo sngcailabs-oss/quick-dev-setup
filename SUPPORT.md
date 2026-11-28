@@ -12,7 +12,7 @@ Most problems are already documented:
    known failures and how to fix them.
 2. `./devsetup.sh --audit` — what the tool thinks you have, and what is missing.
    Include this output in any report.
-3. The run log, printed as `setup-<timestamp>.log` when something fails.
+3. The run log, printed as `setup-<timestamp>-<pid>.log` when something fails.
 4. `./devsetup.sh --dry-run --yes` — show the plan without changing anything.
 5. Existing [issues](https://github.com/sngcailabs-oss/quick-dev-setup/issues) —
    search before opening a new one.
@@ -35,7 +35,7 @@ Do not open a public issue for a security vulnerability or a conduct report.
 - The `devsetup` version (`./devsetup.sh --version`).
 - The exact command you ran and the phase number.
 - `./devsetup.sh --audit` output.
-- The relevant part of `setup-<timestamp>.log`.
+- The relevant part of `setup-<timestamp>-<pid>.log`.
 - Whether the same command works with `--dry-run`.
 
 Never paste secrets, tokens or private repository URLs into an issue.

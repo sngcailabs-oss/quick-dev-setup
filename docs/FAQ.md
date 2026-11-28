@@ -10,7 +10,8 @@ Yes, within its stated limits. It detects what is already installed and skips it
 never uninstalls or downgrades anything, and writes a timestamped backup before
 editing your shell profile. Shell-profile edits happen only inside
 `# >>> devsetup >>>` markers. Global Git settings (`user.name`, `user.email`) are
-set directly with `git config --global`, with no marked block and no backup.
+set directly with `git config --global`, along with the delta pager settings and
+Git LFS filters when those items are selected, with no marked block and no backup.
 Start with `--dry-run --yes` or `--audit` to see exactly what it would do.
 
 ## Does it need `sudo`?
@@ -34,7 +35,8 @@ It creates progress, logs and profiles under `~/.local/state/devsetup`, a
 workspace under `~/developer/`, and a local database compose file when those
 items are selected. It edits your shell profile in a managed block, with a
 backup, and sets your global Git name and email directly with
-`git config --global`. It sends no telemetry. See
+`git config --global`, plus delta pager settings and Git LFS filters when those
+items are selected. It sends no telemetry. See
 [what it guarantees][guarantees].
 
 ## Which platforms are supported?

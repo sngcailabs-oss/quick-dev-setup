@@ -22,7 +22,8 @@ quick-dev-setup/
 │   ├── ARCHITECTURE.md     this file
 │   ├── FAQ.md              common questions
 │   ├── PLATFORMS.md        support matrix and WSL checklist
-│   └── catalog.md          per-OS capability reference (generated)
+│   ├── catalog.md          per-OS capability reference (generated)
+│   └── demo.cast           terminal recording used by the README
 ├── tools/
 │   ├── selftest.sh         test harness for macOS and Linux
 │   ├── selftest.ps1        test harness for Windows
@@ -90,9 +91,11 @@ Progress, logs and exported profiles live under `~/.local/state/devsetup`
 
 Edits to your shell profile are always written with a timestamped backup and
 only inside `# >>> devsetup >>>` markers. Your global Git identity
-(`user.name`, `user.email`) is written directly with `git config --global`; it
-has no marked block and no backup. Nothing is uninstalled or downgraded, and a
-dry run persists nothing. The [README][readme] has the full list of guarantees.
+(`user.name`, `user.email`) is written directly with `git config --global`; so
+are the delta pager settings when delta is selected and no pager is set, and the
+Git LFS filters when Git LFS is selected. These have no marked block and no
+backup. Nothing is uninstalled or downgraded, and a dry run persists nothing.
+The [README][readme] has the full list of guarantees.
 
 ## Tests and CI
 

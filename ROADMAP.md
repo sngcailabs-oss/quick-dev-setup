@@ -39,8 +39,8 @@ After the launch stabilises. These are the things users have asked for most.
   `lib/common.sh` into smaller units.
 - **Profile schema versioning**, so an exported profile from an older version still
   imports.
-- **Documentation and discoverability:** a `docs/` site, man page, shell
-  completions, and a short recorded demo.
+- **Documentation and discoverability:** a `docs/` site, man page and shell
+  completions.
 
 ## Later
 

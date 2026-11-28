@@ -70,7 +70,7 @@ body:
     attributes:
       label: Relevant log lines
       description: |
-        From `~/.local/state/devsetup/setup-<timestamp>.log`
+        From `~/.local/state/devsetup/setup-<timestamp>-<pid>.log`
         (`%LOCALAPPDATA%\devsetup` on Windows).
       render: shell
 
