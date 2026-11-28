@@ -421,6 +421,9 @@ Identity and the SSH key live here, not at the end, so you can clone on day one.
 | pyenv | 600 MB | 3 | only if a repo needs an older Python |
 | Rust | 700 MB | 3 | rustup |
 
+Python and Node.js install the newest stable/LTS at run time; the versions in
+`catalog.json` are the offline fallback. Pass `--pin` for an exact major.
+
 `uv` replaces `pyenv` for the normal case because it downloads a prebuilt Python in seconds. `pyenv` stays available for repositories pinned to something old.
 
 #### Pinning a version

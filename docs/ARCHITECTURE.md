@@ -79,7 +79,8 @@ implementations read it.
 - `tools/gen-catalog.sh` renders `docs/catalog.md` from the catalog. The file is
   generated, never hand-edited; CI fails if it is stale.
 - `--self-update` refreshes the `latest` / `stable` / `lts` values from upstream
-  release feeds without touching installed tools.
+  release feeds without touching installed tools. They are the fallback for
+  Python and Node.js, which resolve the newest release at install time.
 
 ## State, edits and outputs
 
@@ -110,7 +111,8 @@ the [CI workflow][ci]. WSL is covered by a manual checklist in
    `{"type": "na"}` when the tool genuinely does not exist on a platform.
 3. Run `make catalog` and then `make test`.
 4. For a versioned runtime, add a `version` object with `source`, `latest`,
-   `stable`/`lts` and `pin`.
+   `stable`/`lts` and `pin`. Python and Node.js resolve the newest release at
+   install time; the catalog values are the offline fallback.
 
 [CONTRIBUTING.md][contributing] has the review and house rules.
 

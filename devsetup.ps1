@@ -268,9 +268,9 @@ function Resolve-Capability {
     $extra = if ($inst.extra) { "$($inst.extra)" } else { '' }
     $pin = Get-Pin $cap
     if ($cap -in @('lang.python', 'lang.node')) {
+        # Keep the keyword: the installer resolves the newest release at run
+        # time. catalog.json is only the offline fallback.
         if ($pin) { $pkg = $pin }
-        elseif ($pkg -eq 'latest') { $pkg = Get-CatalogVersion $cap 'latest' }
-        elseif ($pkg -eq 'lts') { $pkg = Get-CatalogVersion $cap 'lts' }
     }
     if ($pkg -match '\{version\}') {
         $v = if ($pin -and $pin -ne 'lts') { $pin } else { Get-CatalogVersion $cap 'stable' }
@@ -347,6 +347,17 @@ function Get-JavaMajor {
 
 # The versions live in catalog.json; --self-update refreshes them.
 function Get-LatestPythonVersion {
+    # uv's own index: follow the newest stable CPython, not the catalog
+    # snapshot. Pre-releases and free-threaded builds are excluded by the
+    # pattern. Without uv (or offline on its first run) the catalog is the
+    # fallback.
+    if (Get-Command uv -ErrorAction SilentlyContinue) {
+        $v = (& uv python list --all-versions --managed-python 2>$null |
+            Select-String '^cpython-(\d+\.\d+\.\d+)-(macos|linux|windows)-' |
+            ForEach-Object { $_.Matches[0].Groups[1].Value } |
+            Sort-Object { [version]$_ } | Select-Object -Last 1)
+        if ($v) { return $v }
+    }
     return (Get-CatalogVersion 'lang.python' 'latest')
 }
 
@@ -645,7 +656,11 @@ function Test-Check {
             $want = $arg
             if ($want -eq 'lts') {
                 $want = Get-Pin $Cap
-                if (-not $want) { $want = Get-CatalogVersion 'lang.node' 'lts' }
+                if (-not $want) {
+                    # No pin: accept the release fnm installed with --lts.
+                    $list = & fnm list 2>$null
+                    return ([bool]($list | Select-String -Pattern 'lts-latest' -Quiet)) -and (Test-RuntimeExtras $Cap)
+                }
             }
             if (-not $want) { return $false }
             $list = & fnm list 2>$null
@@ -1366,6 +1381,11 @@ function Test-UpdateCapable {
 }
 
 function Get-LatestNodeLts {
+    # fnm's remote LTS list is ordered; the last line is the newest LTS.
+    if (Get-Command fnm -ErrorAction SilentlyContinue) {
+        $v = (& fnm ls-remote --lts 2>$null | Select-Object -Last 1)
+        if ($v -and "$v" -match 'v(\d+\.\d+\.\d+)') { return $Matches[1] }
+    }
     return (Get-CatalogVersion 'lang.node' 'lts')
 }
 

@@ -120,9 +120,11 @@ mismatch leaves apt unchanged.
 
 ## Vendor installers and downloaded artifacts
 
-Pins travel with the release: `--update` reinstalls the pinned version until a
-new devsetup release moves the pin. Every remote URL devsetup fetches is listed
-here with its disposition.
+Pins travel with the release: `--update` reinstalls the pinned vendor version
+until a new devsetup release moves the pin. Python and Node.js are the
+exception: without a `--pin` they take the newest upstream stable/LTS at install
+time, and the `version.*` values in `catalog.json` are only the offline
+fallback. Every remote URL devsetup fetches is listed here with its disposition.
 
 | URL or source | Used by | Disposition |
 |---|---|---|

@@ -495,6 +495,84 @@ check "Node item installs the catalog LTS" \
 "$script" --dry-run --yes --items lang.node22 >/dev/null 2>&1
 check "--items still accepts the old node22 key" "[ $? -eq 0 ]"
 
+# Latest means what uv/fnm can see now, not the catalog snapshot. catalog.json
+# stays as the offline fallback.
+restest="$sandbox/resolve-latest.sh"
+cat > "$restest" <<'EOS'
+set -uo pipefail
+DEVSETUP_SOURCE_ONLY=1
+export DEVSETUP_SOURCE_ONLY
+. "$ROOT/lib/common.sh"
+load_catalog_data >/dev/null
+printf 'python=%s\n' "$(resolve lang.python)"
+printf 'node=%s\n' "$(resolve lang.node)"
+EOS
+ROOT="$root" bash "$restest" >"$sandbox/resolve-latest.txt" 2>&1
+check "python resolves to the latest keyword" "grep -qx 'python=uv-py|latest|' '$sandbox/resolve-latest.txt'"
+check "node resolves to the lts keyword" "grep -qx 'node=fnm-node|lts|' '$sandbox/resolve-latest.txt'"
+
+latesttest="$sandbox/latest-python.sh"
+cat > "$latesttest" <<'EOS'
+set -uo pipefail
+DEVSETUP_SOURCE_ONLY=1
+export DEVSETUP_SOURCE_ONLY
+. "$ROOT/lib/common.sh"
+load_catalog_data >/dev/null
+has_cmd() { [[ "$1" == "uv" ]] && return 0; command -v "$1" >/dev/null 2>&1; }
+uv() {
+    case "$*" in
+        *"python list --all-versions --managed-python"*)
+            printf '%s\n' \
+              'cpython-3.16.0a2-macos-aarch64-none                 <download available>' \
+              'cpython-9.9.9-macos-aarch64-none                    <download available>' \
+              'cpython-3.15.2-macos-aarch64-none                   /tmp/python3.15' ;;
+    esac
+}
+printf 'live=%s\n' "$(latest_python_version)"
+has_cmd() { [[ "$1" == "uv" ]] && return 1; command -v "$1" >/dev/null 2>&1; }
+printf 'offline=%s\n' "$(latest_python_version)"
+EOS
+python_catalog=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print(next(i["version"]["latest"] for p in d["phases"] for i in p["items"] if i["capability"]=="lang.python"))' "$root/catalog.json")
+ROOT="$root" bash "$latesttest" >"$sandbox/latest-python.txt" 2>&1
+check "python latest skips pre-releases and uses uv's newest" "grep -qx 'live=9.9.9' '$sandbox/latest-python.txt'"
+check "python latest falls back to the catalog without uv" "grep -qx 'offline=$python_catalog' '$sandbox/latest-python.txt'"
+
+nodetest="$sandbox/node-check.sh"
+cat > "$nodetest" <<'EOS'
+set -uo pipefail
+DEVSETUP_SOURCE_ONLY=1
+export DEVSETUP_SOURCE_ONLY
+. "$ROOT/lib/common.sh"
+load_catalog_data >/dev/null
+has_cmd() { [[ "$1" == "fnm" ]] && return 0; command -v "$1" >/dev/null 2>&1; }
+fnm() { [[ "$1" == "list" ]] && printf '   * v22.14.0 default\n     v22.14.0 lts-latest\n'; return 0; }
+if check_item 'node:lts' 'fnm-node' '' 'lang.node'; then echo installed; else echo missing; fi
+EOS
+ROOT="$root" bash "$nodetest" >"$sandbox/node-check.txt" 2>&1
+check "node lts check accepts an installed lts-latest" "grep -qx installed '$sandbox/node-check.txt'"
+
+pytest="$sandbox/python-check.sh"
+cat > "$pytest" <<'EOS'
+set -uo pipefail
+DEVSETUP_SOURCE_ONLY=1
+export DEVSETUP_SOURCE_ONLY
+. "$ROOT/lib/common.sh"
+load_catalog_data >/dev/null
+has_cmd() { [[ "$1" == "uv" ]] && return 0; command -v "$1" >/dev/null 2>&1; }
+uv() {
+    case "$*" in
+        *"python list --all-versions --managed-python"*)
+            printf 'cpython-9.9.9-macos-aarch64-none <download available>\n' ;;
+        *"python list --only-installed --managed-python"*)
+            printf 'cpython-3.15.2-macos-aarch64-none /tmp/python3.15\n' ;;
+    esac
+}
+if check_item 'py:latest' 'uv-py' '' 'lang.python'; then echo installed; else echo missing; fi
+EOS
+ROOT="$root" bash "$pytest" >"$sandbox/python-check.txt" 2>&1
+check "a download-available Python does not count as installed" \
+      "grep -qx missing '$sandbox/python-check.txt'"
+
 # Pins override the catalog default for exactly one capability.
 "$script" --dry-run --yes --pin lang.python=3.12 --items lang.python >"$sandbox/pin.txt" 2>&1
 check "python pin installs the pinned version" "grep -q 'uv python install --default 3.12' '$sandbox/pin.txt'"

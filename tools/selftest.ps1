@@ -162,6 +162,9 @@ Check '-Items rejects an unknown capability' ($r.Code -eq 1)
 # --pin and --extra change the runtime plan.
 $r = Invoke-DevSetup @{ Phase = 3; DryRun = $true; Yes = $true; Items = 'lang.python'; Pin = @('lang.python=3.12') }
 Check '-Pin selects a Python version' ($r.Out -match 'uv python install --default 3\.12')
+$r = Invoke-DevSetup @{ Phase = 3; DryRun = $true; Yes = $true; Items = 'lang.node' }
+Check 'unpinned Node resolves the latest LTS at install time' ($r.Out -match 'fnm install --lts')
+Check 'unpinned Node never prints a catalog snapshot' (-not ($r.Out -match 'fnm install 26\.'))
 $r = Invoke-DevSetup @{ Phase = 3; DryRun = $true; Yes = $true; Items = 'lang.python'; Extra = @('lang.python=3.12') }
 Check '-Extra adds a second Python version' ($r.Out -match 'uv python install 3\.12')
 

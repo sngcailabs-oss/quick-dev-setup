@@ -551,10 +551,8 @@ resolve_macos() {
     IFS=$'\x1f' read -r -a f <<< "${row//$'\t'/$'\x1f'}"
     local type="${f[8]:-na}" pkg="${f[9]:-}" extra="${f[10]:-}"
     [[ -z "$type" ]] && type=na
-    case "$cap" in
-        lang.python) [[ "$pkg" == "latest" ]] && pkg=$(catalog_version "$cap" latest) ;;
-        lang.node)   [[ "$pkg" == "lts" ]] && pkg=$(catalog_version "$cap" lts) ;;
-    esac
+    # `latest` and `lts` stay keywords so the installer resolves the newest
+    # release at install time. catalog.json is only the offline fallback.
     pkg=$(catalog_replace_version "$pkg" "$cap")
     printf '%s|%s|%s' "$type" "$pkg" "$extra"
 }
@@ -567,10 +565,7 @@ resolve_linux() {
     IFS=$'\x1f' read -r -a f <<< "${row//$'\t'/$'\x1f'}"
     local type="${f[11]:-na}" pkg="${f[12]:-}" extra="${f[13]:-}"
     [[ -z "$type" ]] && type=na
-    case "$cap" in
-        lang.python) [[ "$pkg" == "latest" ]] && pkg=$(catalog_version "$cap" latest) ;;
-        lang.node)   [[ "$pkg" == "lts" ]] && pkg=$(catalog_version "$cap" lts) ;;
-    esac
+    # As on macOS: keep the keyword, let uv/fnm pick the newest at run time.
     pkg=$(catalog_replace_version "$pkg" "$cap")
     printf '%s|%s|%s' "$type" "$pkg" "$extra"
 }
@@ -827,12 +822,23 @@ validate_extra() {
 }
 
 # ── Latest-version resolution ───────────────────────────────────────────────
-# `uv python list` includes the versions bundled with the installed uv, so this
-# needs no network. There is deliberately no hardcoded fallback: without uv we
-# cannot know what "latest" means, and guessing an old version is worse than
-# failing with a clear message.
+# `uv python list` is uv's own index, so "latest" follows the newest stable
+# CPython without another hardcoded feed. Pre-releases (`3.16.0a2`, `...rc1`)
+# and free-threaded variants do not match the version pattern below. Without
+# uv (or with no network on its first run) the catalog snapshot is the
+# fallback, so a read-only command still works offline.
+newest_python_available() {
+    has_cmd uv || return 0
+    uv python list --all-versions --managed-python 2>/dev/null \
+        | sed -nE 's/^cpython-([0-9]+\.[0-9]+\.[0-9]+)-(macos|linux|windows)-.*/\1/p' \
+        | sort -t. -k1,1n -k2,2n -k3,3n \
+        | tail -n 1
+}
+
 latest_python_version() {
-    catalog_version lang.python latest
+    local ver
+    ver=$(newest_python_available)
+    printf '%s' "${ver:-$(catalog_version lang.python latest)}"
 }
 
 installed_python_patch() {
@@ -845,8 +851,15 @@ installed_python_patch() {
         | tail -n 1
 }
 
+# fnm's remote LTS list is already ordered, so the last line is the newest LTS.
+# Without fnm (or offline) the catalog snapshot is the fallback.
 latest_node_lts() {
-    catalog_version lang.node lts
+    local ver
+    if has_cmd fnm; then
+        ver=$(fnm ls-remote --lts 2>/dev/null | tail -n 1 \
+            | sed -E 's/^[[:space:]]*v//; s/[[:space:]].*$//')
+    fi
+    printf '%s' "${ver:-$(catalog_version lang.node lts)}"
 }
 
 fnm_default_version() {
@@ -1015,8 +1028,15 @@ check_item() {
             ;;
         node)
             local want="$arg" pat
-            [[ "$want" == "lts" ]] && want=$(pin_get "$cap")
-            [[ -z "$want" || "$want" == "lts" ]] && want=$(catalog_version "$cap" lts)
+            if [[ "$want" == "lts" ]]; then
+                # No pin: fnm labels the release it installed with --lts.
+                want=$(pin_get "$cap")
+                if [[ -z "$want" ]]; then
+                    has_cmd fnm || return 1
+                    fnm list 2>/dev/null | grep -q 'lts-latest' && runtime_extras_ok "$cap"
+                    return $?
+                fi
+            fi
             [[ -n "$want" ]] || return 1
             pat="${want//./\\.}"
             if has_cmd fnm && fnm list 2>/dev/null | grep -qE "v${pat}([.][0-9]|[[:space:]]|$)"; then
@@ -1028,13 +1048,16 @@ check_item() {
         py)
             local want="$arg" pat
             [[ "$want" == "latest" ]] && want=$(pin_get "$cap")
-            [[ -z "$want" || "$want" == "latest" ]] && want=$(catalog_version "$cap" latest)
+            [[ -z "$want" || "$want" == "latest" ]] && want=$(latest_python_version)
             [[ -n "$want" ]] || return 1
             pat="${want//./\\.}"
             if uv_python_installed "$want"; then
                 uv_python_default_ok "$want" && runtime_extras_ok "$cap"
             else
-                has_cmd uv && uv python list 2>/dev/null | grep -qE "cpython-${pat}([.-]|$)" && runtime_extras_ok "$cap"
+                # Only-installed: a plain list also shows versions uv could
+                # download, which must not count as installed.
+                has_cmd uv && uv python list --only-installed --managed-python 2>/dev/null \
+                    | grep -qE "cpython-${pat}([.-]|$)" && runtime_extras_ok "$cap"
             fi
             ;;
         model)  has_cmd ollama && ollama list 2>/dev/null | grep -q "$arg" ;;
@@ -2361,7 +2384,7 @@ update_state_of() {
             local pin want have
             pin=$(pin_get "$cap")
             if [[ -z "$pin" ]]; then
-                want=$(catalog_version lang.python latest)
+                want=$(latest_python_version)
                 have=$(installed_python_patch "${want%.*}")
                 if [[ -n "$want" && "$want" == "$have" ]]; then printf '0'; else printf '1'; fi
             else
@@ -2371,7 +2394,7 @@ update_state_of() {
             local pin want have
             pin=$(pin_get "$cap")
             if [[ -z "$pin" ]]; then
-                want=$(catalog_version lang.node lts)
+                want=$(latest_node_lts)
                 have=$(fnm_default_version)
                 if [[ -n "$want" && -n "$have" && "$want" != "$have" ]]; then printf '1'; else printf '0'; fi
             else

@@ -27,9 +27,10 @@ Homebrew on macOS, an official snap on Linux and winget on Windows.
 
 Tier: `req` always, `1` starter, `2` standard, `3` full, `4` ai.
 
-Versioned items use `version.latest` / `version.stable` from `catalog.json`.
-`--self-update` refreshes those values from upstream; a `--pin` overrides
-the default for one run or profile.
+Python and Node.js resolve the newest stable/LTS release at install time;
+the `version.*` values in `catalog.json` are the offline fallback.
+Java and PostgreSQL use the catalog major. A `--pin` overrides the
+default for one run or profile.
 
 88 capabilities in total.
 
@@ -74,9 +75,9 @@ the default for one run or profile.
 | Capability | Name | Tier | macOS | Linux | Windows | Check (bash) | Check (Windows) |
 |---|---|---|---|---|---|---|---|
 | `lang.uv` | uv | req | `brew uv` | `script` | `winget astral-sh.uv` | `cmd:uv` | `cmd:uv` |
-| `lang.python` | Python (latest) | req | `uv python 3.15.2` | `uv python 3.15.2` | `uv python 3.15.2` | `py:latest` | `py:latest` |
+| `lang.python` | Python (latest) | req | `uv python latest stable` | `uv python latest stable` | `uv python latest stable` | `py:latest` | `py:latest` |
 | `lang.fnm` | fnm | req | `brew fnm` | `script` | `winget Schniz.fnm` | `cmd:fnm` | `cmd:fnm` |
-| `lang.node` | Node.js (latest LTS) | req | `fnm 26.13.0` | `fnm 26.13.0` | `fnm 26.13.0` | `node:lts` | `node:lts` |
+| `lang.node` | Node.js (latest LTS) | req | `fnm latest LTS` | `fnm latest LTS` | `fnm latest LTS` | `node:lts` | `node:lts` |
 | `lang.java` | OpenJDK (latest LTS) | 2 | `brew openjdk@25` | `apt openjdk-25-jdk` | `winget EclipseAdoptium.Temurin.25.JDK` | `java:lts` | `java:lts` |
 | `lang.jenv` | jenv | 2 | `brew jenv` | `git clone` | — | `cmd:jenv` | `na` |
 | `lang.go` | Go | 2 | `brew go` | `snap go` | `winget GoLang.Go` | `cmd:go` | `cmd:go` |

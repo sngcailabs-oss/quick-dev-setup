@@ -34,9 +34,9 @@ def pretty(install, item):
     pkg = str(install.get('package', ''))
     pkg = pkg.replace('{version}', str(version_of(item)))
     if kind == 'uv-py' and pkg == 'latest':
-        pkg = str(version_of(item, 'latest'))
+        pkg = 'latest stable'
     if kind == 'fnm-node' and pkg == 'lts':
-        pkg = str(version_of(item, 'lts'))
+        pkg = 'latest LTS'
     extra = install.get('extra', '')
     if kind == 'na':
         return '—'
@@ -110,9 +110,10 @@ print('| `—` | not available on that OS; the UI greys it out |')
 print()
 print('Tier: `req` always, `1` starter, `2` standard, `3` full, `4` ai.')
 print()
-print('Versioned items use `version.latest` / `version.stable` from `catalog.json`.')
-print('`--self-update` refreshes those values from upstream; a `--pin` overrides')
-print('the default for one run or profile.')
+print('Python and Node.js resolve the newest stable/LTS release at install time;')
+print('the `version.*` values in `catalog.json` are the offline fallback.')
+print('Java and PostgreSQL use the catalog major. A `--pin` overrides the')
+print('default for one run or profile.')
 print()
 print(f'{total} capabilities in total.')
 print()
