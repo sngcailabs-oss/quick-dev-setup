@@ -220,11 +220,11 @@ These were found by review and by the test harnesses:
 - `tools/check-parity.sh`: `catalog.json` is valid, with 88 capabilities across 11
   phases. It checks the catalog schema only. It does not compare the Bash and
   PowerShell implementations.
-- CI run [46195464669](https://github.com/sngcailabs-oss/quick-dev-setup/actions/runs/46195464669)
-  is green on Ubuntu, macOS and Windows. That includes both self-test harnesses
-  (PowerShell 7 and Windows PowerShell 5.1), the `apt`, Homebrew and `winget`
-  install/revert jobs, `shellcheck` and `actionlint`, PSScriptAnalyzer, and the
-  docs link check.
+- CI run [46196896960](https://github.com/sngcailabs-oss/quick-dev-setup/actions/runs/46196896960)
+  is green on Ubuntu, macOS and Windows for the launch changes. That includes
+  both self-test harnesses (PowerShell 7 and Windows PowerShell 5.1), the `apt`,
+  Homebrew and `winget` install/revert jobs, `shellcheck` and `actionlint`,
+  PSScriptAnalyzer, and the docs link check.
 - WSL is covered by a manual checklist, not by CI.
 
 ### Security
