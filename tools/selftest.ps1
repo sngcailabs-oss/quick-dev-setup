@@ -248,7 +248,7 @@ if ($env:OS -eq 'Windows_NT') {
     $env:Path = "$revertBin;$oldPath"
     $r = Invoke-DevSetup @{ RevertPlan = $true }
     $env:Path = $oldPath
-    Check '-RevertPlan prints a winget uninstall command' ($r.Out -match 'winget uninstall --id BurntSushi\.ripgrep\.MSVC --exact')
+    Check '-RevertPlan prints a winget uninstall command' ($r.Out -match 'winget uninstall --id BurntSushi\.ripgrep\.MSVC --exact --accept-source-agreements')
     Check '-RevertPlan lists only packages devsetup installed' (-not ($r.Out -match 'Starship\.Starship'))
     Check '-RevertPlan exits 0 with install history' ($r.Code -eq 0)
     Reset-State
@@ -266,7 +266,7 @@ $Script:DryRun = $false
 
 # The printed commands are the contract; these run without the tools present.
 $revertCmds = @(Get-RevertCommand 'shell.ripgrep' 'winget' 'BurntSushi.ripgrep.MSVC')
-Check 'revert command for winget packages' ($revertCmds -contains 'winget uninstall --id BurntSushi.ripgrep.MSVC --exact')
+Check 'revert command for winget packages' ($revertCmds -contains 'winget uninstall --id BurntSushi.ripgrep.MSVC --exact --accept-source-agreements')
 $revertCmds = @(Get-RevertCommand 'js.typescript' 'npm-g' 'typescript')
 Check 'revert command for npm globals' ($revertCmds -contains 'npm uninstall -g typescript')
 $revertCmds = @(Get-RevertCommand 'git.precommit' 'uv-tool' 'pre-commit')
@@ -340,7 +340,10 @@ for ($p = 1; $p -le 11; $p++) {
 $catalogPath = Join-Path $root 'catalog.json'
 $catalogData = Get-Content -Raw $catalogPath | ConvertFrom-Json
 $expectedCount = 0
-foreach ($phase in $catalogData.phases) { $expectedCount += @($phase.items).Count }
+# Do not use $phase here: devsetup.ps1 is dot-sourced above with a typed
+# [int]$Phase parameter, and a foreach over PSCustomObjects would try to bind
+# each one to that Int32 variable.
+foreach ($catPhase in $catalogData.phases) { $expectedCount += @($catPhase.items).Count }
 Check "catalog has $expectedCount capabilities" ($all.Count -eq $expectedCount)
 
 $unresolved = @()

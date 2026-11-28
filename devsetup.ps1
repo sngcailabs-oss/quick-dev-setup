@@ -1272,7 +1272,7 @@ function Get-RevertCommand {
     param($Cap, $Type, $Pkg)
     $lines = @()
     switch ($Type) {
-        'winget'       { $lines += "winget uninstall --id $Pkg --exact" }
+        'winget'       { $lines += "winget uninstall --id $Pkg --exact --accept-source-agreements" }
         'npm-g'        { $lines += "npm uninstall -g $Pkg" }
         'uv-tool'      { $lines += "uv tool uninstall $Pkg" }
         'uv-py'        {
@@ -1294,7 +1294,7 @@ function Get-RevertCommand {
             switch ($Cap) {
                 'lang.python' { $lines += "uv python uninstall $e" }
                 'lang.node'   { $lines += "fnm uninstall $e" }
-                'lang.java'   { $lines += "winget uninstall --id EclipseAdoptium.Temurin.$e.JDK --exact" }
+                'lang.java'   { $lines += "winget uninstall --id EclipseAdoptium.Temurin.$e.JDK --exact --accept-source-agreements" }
             }
         }
     }

@@ -168,8 +168,8 @@ jobs:
       - name: remove preinstalled copies
         shell: pwsh
         run: |
-          winget uninstall --id BurntSushi.ripgrep.MSVC --exact --silent --disable-interactivity 2>$null
-          winget uninstall --id sharkdp.fd --exact --silent --disable-interactivity 2>$null
+          winget uninstall --id BurntSushi.ripgrep.MSVC --exact --accept-source-agreements --silent --disable-interactivity 2>$null
+          winget uninstall --id sharkdp.fd --exact --accept-source-agreements --silent --disable-interactivity 2>$null
           exit 0
       - name: install through devsetup
         shell: pwsh
@@ -181,8 +181,8 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          winget uninstall --id BurntSushi.ripgrep.MSVC --exact --silent --disable-interactivity
-          winget uninstall --id sharkdp.fd --exact --silent --disable-interactivity
+          winget uninstall --id BurntSushi.ripgrep.MSVC --exact --accept-source-agreements --silent --disable-interactivity
+          winget uninstall --id sharkdp.fd --exact --accept-source-agreements --silent --disable-interactivity
 
   docs:
     name: docs (links and fenced blocks)
