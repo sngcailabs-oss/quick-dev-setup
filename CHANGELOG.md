@@ -5,10 +5,17 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.0] - 2026-11-29
+
+First public release. This is the cross-platform rewrite under the Quick Dev Setup
+name. The previous artefact was a set of one-shot Ubuntu scripts plus a monolithic
+macOS guide; both remain in the parent repository and are untouched.
 
 ### Added
 
+- `quick-dev-setup.sh`, the public entrypoint. It delegates to `devsetup.sh`,
+  which stays as a compatibility dispatcher; the `devsetup` command and
+  `DEVSETUP_*` names are unchanged.
 - `-Items` parity for `devsetup.ps1`, plus a read-only `-DryRun -Export` and an
   explicit `-Phase 0` path.
 - Every real run now records how it ended and the log file's name and full path
@@ -37,6 +44,43 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `--add` / `-Add` searches the current OS package manager, shows matches, and
   prefills a new `catalog.json` item in Phase 11 (Custom tools). New items
   default to tier 3 and `multiple_versions: false`; use `--dry-run` to preview.
+- `devsetup.sh` for macOS, Linux and WSL, and `devsetup.ps1` for Windows, sharing
+  the same phase numbers, capability keys, state format and profile format.
+- Eleven phases, from preflight through to a health report, grouped by what they
+  let you do rather than by package manager.
+- Five presets (`starter`, `standard`, `full`, `ai`, `custom`) backed by tiers on
+  every item, so a first-time machine and a fully loaded one use the same UI.
+- Numeric checklist: numbers add, `-3` removes, `all`/`none`/`skip`/`?`/`q`.
+  Chosen over an arrow-key TUI so the same interaction works in zsh, bash, over
+  SSH and in PowerShell, and so it can be tested by piping stdin.
+- Update mode as a separate screen: lists only installed, upgradable tools,
+  pre-ticks what it knows is outdated, and updates only what you select.
+- `--audit` inventory, `--project` requirement check against a repo, portable
+  profile `--export`/`--import`, `--selfcheck` catalog validation.
+- `--dry-run` that changes nothing, including saved progress.
+- `tools/selftest.sh` (macOS/Linux) and `tools/selftest.ps1` (Windows) harnesses
+  that run in a throwaway home and install nothing.
+- `tools/check-parity.sh` to keep the two catalogs from drifting.
+- Tag-pinned repo installers: a release tag is resolved and recorded, and update
+  compares it, rather than tracking a moving branch.
+- `devsetup-macos.sh` and `devsetup-linux.sh` entrypoints, with the shared engine
+  in `lib/common.sh` and the OS-specific code in `lib/platform-macos.sh` and
+  `lib/platform-linux.sh`. `devsetup.sh` remains as a dispatcher.
+- `--items` / `--only` to install, audit or dry-run an explicit list of
+  capability keys, e.g. `--items shell.tree,shell.ripgrep`.
+- `--revert-plan`: a read-only list of the commands that would remove what the
+  package manager says devsetup installed.
+- Real macOS isolation tests run in CI: install and remove `tree` + `ripgrep`.
+- Per-OS tool choices instead of mirroring one package everywhere: current Go
+  and AWS CLI v2 from the official snaps on Linux, Homebrew on macOS; Ulauncher
+  on Linux and Raycast on macOS; DBeaver on Linux/Windows and TablePlus on macOS.
+- macOS-specific extras at tier 3: Rectangle, AltTab, `mas`, SwiftLint and
+  xcbeautify.
+- `docs/catalog.md`, a generated per-OS reference matrix, plus
+  `tools/gen-catalog.sh` and `make catalog` to keep it current. CI fails if the
+  page is stale.
+- `docs/ARCHITECTURE.md`, `docs/FAQ.md` and `docs/PLATFORMS.md`, and CI, release,
+  license and platform badges in the README.
 
 ### Changed
 
@@ -52,8 +96,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   the Windows update screen now marks and preselects known updates.
 - `--revert-plan` only lists tools recorded as installed by devsetup once install
   history exists; otherwise it warns that it cannot attribute older installs.
+- `--yes` now means "use the chosen preset" instead of "install everything".
+- The shell profile is edited inside `# >>> devsetup >>>` markers with a backup,
+  instead of being rebuilt from scratch.
+- Git identity and the SSH key moved into phase 2, so a repository can be cloned
+  on day one rather than after the whole run.
+- Progress, logs and profiles live under `~/.local/state/devsetup`.
 
 ### Fixed
+
+These were found by review and by the test harnesses:
 
 - Bash read-only, dry-run, `--phase`, `--verify` and `--update` modes now
   bootstrap `jq` at startup instead of requiring it beforehand. If that install
@@ -99,77 +151,6 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `.bash_profile`.
 - `ws.dirs` is detected from the workspace root, not from a data-stack file
   that a user may not have selected.
-
-### Verified
-
-- `devsetup.ps1` on Windows 11 (10.0.26300) with Windows PowerShell 5.1:
-  every option, all five presets, and a real `winget` install/removal of
-  `ripgrep` + `fd`.
-- `tools/selftest.sh`: 87 assertions on WSL Ubuntu 26.04; real `apt` install and
-  removal of `tree` + `fzf`, `tree` + `ripgrep`, and `jq` itself.
-- `tools/selftest.sh` on macOS 27 arm64: 79 passed, 0 failed, 6 skipped, plus a
-  real Homebrew install/removal of `tree` and the first-time/existing-user
-  screens.
-- `tools/selftest.ps1`: 45 assertions on the same Windows machine, plus real
-  `winget` install/removal of `ripgrep` + `fd`, `bat` + `eza`, and `jqlang.jq`.
-
-## [1.0.0] - 2026-11-03
-
-First release of the cross-platform rewrite. The previous artefact was a set of
-one-shot Ubuntu scripts plus a monolithic macOS guide; both remain in the parent
-repository and are untouched.
-
-### Added
-
-- `devsetup.sh` for macOS, Linux and WSL, and `devsetup.ps1` for Windows, sharing
-  the same phase numbers, capability keys, state format and profile format.
-- Eleven phases, from preflight through to a health report, grouped by what they
-  let you do rather than by package manager.
-- Five presets (`starter`, `standard`, `full`, `ai`, `custom`) backed by tiers on
-  every item, so a first-time machine and a fully loaded one use the same UI.
-- Numeric checklist: numbers add, `-3` removes, `all`/`none`/`skip`/`?`/`q`.
-  Chosen over an arrow-key TUI so the same interaction works in zsh, bash, over
-  SSH and in PowerShell, and so it can be tested by piping stdin.
-- Update mode as a separate screen: lists only installed, upgradable tools,
-  pre-ticks what it knows is outdated, and updates only what you select.
-- `--audit` inventory, `--project` requirement check against a repo, portable
-  profile `--export`/`--import`, `--selfcheck` catalog validation.
-- `--dry-run` that changes nothing, including saved progress.
-- `tools/selftest.sh` (macOS/Linux) and `tools/selftest.ps1` (Windows) harnesses
-  that run in a throwaway home and install nothing.
-- `tools/check-parity.sh` to keep the two catalogs from drifting.
-- Tag-pinned repo installers: a release tag is resolved and recorded, and update
-  compares it, rather than tracking a moving branch.
-- `devsetup-macos.sh` and `devsetup-linux.sh` entrypoints, with the shared engine
-  in `lib/common.sh` and the OS-specific code in `lib/platform-macos.sh` and
-  `lib/platform-linux.sh`. `devsetup.sh` remains as a dispatcher.
-- `--items` / `--only` to install, audit or dry-run an explicit list of
-  capability keys, e.g. `--items shell.tree,shell.ripgrep`.
-- `--revert-plan`: a read-only list of the commands that would remove what the
-  package manager says devsetup installed.
-- Real macOS isolation tests run in CI: install and remove `tree` + `ripgrep`.
-- Per-OS tool choices instead of mirroring one package everywhere: current Go
-  and AWS CLI v2 from the official snaps on Linux, Homebrew on macOS; Ulauncher
-  on Linux and Raycast on macOS; DBeaver on Linux/Windows and TablePlus on macOS.
-- macOS-specific extras at tier 3: Rectangle, AltTab, `mas`, SwiftLint and
-  xcbeautify.
-- `docs/catalog.md`, a generated per-OS reference matrix, plus
-  `tools/gen-catalog.sh` and `make catalog` to keep it current. CI fails if the
-  page is stale.
-
-### Changed from the previous Ubuntu scripts
-
-- `--yes` now means "use the chosen preset" instead of "install everything".
-- The shell profile is edited inside `# >>> devsetup >>>` markers with a backup,
-  instead of being rebuilt from scratch.
-- Git identity and the SSH key moved into phase 2, so a repository can be cloned
-  on day one rather than after the whole run.
-- Progress, logs and profiles live under `~/.local/state/devsetup`.
-
-### Fixed
-
-These were found by review and by the test harnesses:
-
 - Re-applying the managed block duplicated it, because the marker pattern was
   end-anchored differently from the line written.
 - `--phase 3 --dry-run` performed a real install: dispatch flags were handled
@@ -215,6 +196,18 @@ These were found by review and by the test harnesses:
 - `--selfcheck` validates duplicate keys, tiers, sizes and check kinds.
 - `--revert-plan` only lists packages the package manager actually owns.
 
+### Verified
+
+- `tools/selftest.sh` on macOS 27 arm64: 81 passed, 0 failed, 7 skipped.
+- `tools/check-parity.sh`: 88 capabilities across the Bash and PowerShell
+  catalogs.
+- CI runs the self-tests on Ubuntu, macOS and Windows. The Windows harness
+  (`tools/selftest.ps1`) runs under PowerShell 7 and Windows PowerShell 5.1; no
+  local Windows result is claimed for this release beyond those CI jobs.
+- CI exercises the real package-manager paths: `apt` and Homebrew install/revert
+  of `tree` + `ripgrep`, and a `winget` install/uninstall of `ripgrep` + `fd`.
+- WSL is covered by a manual checklist, not by CI.
+
 ### Security
 
 - Refuses to run as root; elevation is per-command.
@@ -225,5 +218,4 @@ These were found by review and by the test harnesses:
 - Managed-block edits abort on an unbalanced marker pair and write through
   symlinks instead of replacing them.
 
-[Unreleased]: https://github.com/OWNER/devsetup/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/OWNER/devsetup/releases/tag/v1.0.0
+[1.0.0]: https://github.com/sngcailabs-oss/quick-dev-setup/releases/tag/v1.0.0

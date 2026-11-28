@@ -1,6 +1,6 @@
-# Developer Machine Setup
+# Quick Dev Setup — setup guide
 
-> The detailed reference for [devsetup](README.md). New here? Read the
+> The detailed reference for [Quick Dev Setup](README.md). New here? Read the
 > [README](README.md) first, then use this page for phases, platform
 > differences and troubleshooting.
 >
@@ -27,7 +27,7 @@
 13. [After the script: manual steps](#after-the-script-manual-steps)
 14. [Troubleshooting](#troubleshooting)
 15. [Verification checklist](#verification-checklist)
-16. [Testing status](#testing-status)
+16. [Testing and CI](#testing-and-ci)
 17. [Moving over from the old Ubuntu scripts](#moving-over-from-the-old-ubuntu-scripts)
 
 ---
@@ -60,28 +60,11 @@ Everything is selective, idempotent, and resumable.
 
 ## The files
 
-```
-devsetup/
-├── devsetup.sh             compatibility dispatcher
-├── devsetup-macos.sh       macOS entrypoint
-├── devsetup-linux.sh       Linux / WSL entrypoint
-├── catalog.json            single source: phases, items, checks, per-OS installers
-├── lib/
-│   ├── common.sh           JSON reader, phases, UI, state, presets
-│   ├── platform-macos.sh   CLT, Rosetta, Homebrew, keg-only tools
-│   └── platform-linux.sh   apt, snap, repositories, sudo
-├── devsetup.ps1            Windows 10/11       (PowerShell 5.1+)
-├── setup-guide.md          this file
-├── docs/
-│   └── catalog.md          per-OS capability reference (generated)
-└── tools/
-    ├── selftest.sh         runs on macOS and Linux
-    ├── selftest.ps1        runs on Windows
-    ├── check-parity.sh     validates catalog.json
-    └── gen-catalog.sh      regenerates docs/catalog.md
-```
+The repository layout — the entrypoints, `lib/`, the catalog and the test
+harnesses — is described in **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
-`devsetup.sh` still works and dispatches to the right entrypoint. Both Bash
+`./quick-dev-setup.sh` is the public entrypoint. `devsetup.sh` still works and
+dispatches to the right entrypoint. Both Bash
 scripts share the same phase numbers, capability keys, state format and profile
 file, so a profile written on a Mac can be applied on Linux or Windows.
 
@@ -101,8 +84,9 @@ never install anything.
 ### macOS
 
 ```sh
-chmod +x devsetup.sh devsetup-macos.sh devsetup-linux.sh
-./devsetup.sh            # dispatcher
+chmod +x quick-dev-setup.sh devsetup.sh devsetup-macos.sh devsetup-linux.sh
+./quick-dev-setup.sh     # public entrypoint
+# or: ./devsetup.sh      # compatibility dispatcher
 # or: ./devsetup-macos.sh
 ```
 
@@ -111,8 +95,9 @@ The script handles Xcode Command Line Tools (including the GUI dialog), Rosetta 
 ### Linux / WSL
 
 ```sh
-chmod +x devsetup.sh devsetup-macos.sh devsetup-linux.sh
-./devsetup.sh            # dispatcher
+chmod +x quick-dev-setup.sh devsetup.sh devsetup-macos.sh devsetup-linux.sh
+./quick-dev-setup.sh     # public entrypoint
+# or: ./devsetup.sh      # compatibility dispatcher
 # or: ./devsetup-linux.sh
 ```
 
@@ -595,7 +580,8 @@ default, with tier `3` and `multiple_versions: false`.
 
 | Task | macOS / Linux | Windows |
 |---|---|---|
-| Guided setup | `./devsetup.sh` | `.\devsetup.ps1` |
+| Guided setup | `./quick-dev-setup.sh` | `.\devsetup.ps1` |
+| Compatibility entrypoint | `./devsetup.sh` | — |
 | Rehearse | `--dry-run` | `-DryRun` |
 | Inventory | `--audit` | `-Audit` |
 | Update installed tools | `--update` | `-Update` |
@@ -607,7 +593,7 @@ default, with tier `3` and `multiple_versions: false`.
 | Re-check done phases | `--verify` | `-Verify` |
 | One phase | `--phase 3` | `-Phase 3` |
 | Only some capabilities | `--items shell.tree,shell.ripgrep` | `-Items shell.tree,shell.ripgrep` |
-| Print removal commands | `--revert-plan` | — |
+| Print removal commands | `--revert-plan` | `-RevertPlan` |
 | Choose a preset | `--preset standard` | `-Preset standard` |
 | Project check | `--project .` | `-Project .` |
 | Save profile | `--export <file>` | `-Export <file>` |
@@ -661,10 +647,24 @@ The plan is read-only. It asks the package manager (`brew list`, `apt`, `snap`,
 on the machine — Apple's `/usr/bin/jq`, for example — is not listed. Script
 installers and GUI apps are left for you to remove deliberately.
 
+On Windows the same plan is printed, with `winget uninstall` commands:
+
+```powershell
+.\devsetup.ps1 -RevertPlan
+```
+
+It reads the install history devsetup recorded in
+`$env:LOCALAPPDATA\devsetup\state`; with no history it warns, then lists
+packages that `winget list` reports as installed. Nothing is uninstalled.
+
 State and logs can be cleared independently:
 
 ```sh
 rm -rf ~/.local/state/devsetup     # progress, logs and the saved profile
+```
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\devsetup"
 ```
 
 That does not remove a single package.
@@ -855,19 +855,31 @@ After the run:
 
 ---
 
-## Testing status
+## Testing and CI
 
-Be honest about what has been exercised where.
+Test coverage is tracked in CI rather than copied into this page, so the
+documentation cannot drift from the jobs that actually run. Open the
+[CI workflow](https://github.com/sngcailabs-oss/quick-dev-setup/actions/workflows/ci.yml)
+for the current result of every job.
 
-| Script | Validated on | Notes |
+| Job | Runner | What it covers |
 |---|---|---|
-| `devsetup.sh`, `devsetup-macos.sh`, `devsetup-linux.sh` | macOS 27 arm64 and WSL Ubuntu 26.04 x86_64 — `bash -n`, `--selfcheck`, `--audit`, `--status`, `--dry-run --yes` for every preset, `--items`, `--revert-plan`, and a real `apt` install/removal of `tree` + `ripgrep` | The Xcode GUI dialog, Rosetta install and a passworded sudo prompt still need a human at the keyboard |
-| `tools/selftest.sh` | 87 assertions on WSL Ubuntu 26.04 (bash 5.3), plus 79 passed / 6 skipped on macOS 27 arm64: presets, flag order, inert dry-run (no state/log/profile), startup jq bootstrap, no-jq Python fallback, `--phase 0`, `--items`, pins/extras, `--add`, `--revert-plan`, phase headings, empty Phase 11, read-only `--status`, run-end log name/path, failure and interrupt outcomes, jenv path safety, dotfile idempotency, symlinks, unbalanced markers, preset escalation, exit codes, resolver per platform, missing-sudo exit 3 | Real package-manager installs use fake `brew`/`apt-get`; WSL also ran real `apt` install/removal of `tree` + `fzf`, `tree` + `ripgrep` and `jq`. With `jq`: 83 pass, 4 skips; without: 84 pass, 3 skips. macOS also ran a real Homebrew `tree` install/removal and first-time/existing-user screens |
-| `tools/selftest.ps1` | 45 assertions pass on Windows 11 (10.0.26300) under Windows PowerShell 5.1.26100: parse, dispatch, dry-run inertness, read-only no-state-dir, non-interactive guard, startup jq bootstrap, read-only `-Status` without stale-phase rewrites, run-end log name/path, failure outcomes, `-Items`, `-Pin`, `-Extra`, `-DryRun -Export`/`-Reset`, missing-profile exit code, block idempotency, old-key import migration, catalog integrity, project exit codes | Real `winget` install/removal of `ripgrep` + `fd`, `bat` + `eza` and `jqlang.jq` was also run on that machine |
-| `tools/check-parity.sh` | Verified: both catalogs expose the same 88 capability keys | Only compares keys, not packages or checks |
-| `devsetup.ps1` | **executed on Windows 11, PowerShell 5.1** — `-Help`, `-Audit`, `-Status`, `-Verify`, `-Phase 0`, all five presets with `-DryRun -Yes`, `-Project`, `-Export`, `-Import`, `-Reset`, `-Items`, plus a real `winget` install and removal; the macOS/Linux-specific branches still need a separate host | The first real run on Windows; treat unusual package IDs as patch releases |
+| `lint` | Ubuntu | `bash -n`, shellcheck and actionlint |
+| `test-linux` | Ubuntu | `tools/selftest.sh` and catalog parity |
+| `test-macos` | macOS | `tools/selftest.sh` and catalog parity |
+| `test-windows` (`pwsh`, `powershell`) | Windows | `tools/selftest.ps1` under PowerShell 7 and Windows PowerShell 5.1 |
+| `analyze-windows` | Windows | PSScriptAnalyzer on `devsetup.ps1` and `tools/selftest.ps1` |
+| `install-linux` | Ubuntu | real `apt` install and revert of `tree` + `ripgrep` through devsetup |
+| `install-macos` | macOS | real Homebrew install and revert of `tree` + `ripgrep` |
+| `install-windows` | Windows | real `winget` install and uninstall of `ripgrep` + `fd` |
+| `docs` | Ubuntu | relative markdown links and a current generated catalog |
 
-Before relying on either:
+The 1.0.0 release records a clean macOS self-test and catalog parity in
+[CHANGELOG.md](CHANGELOG.md). WSL is a manual checklist, not a CI target: see
+[docs/PLATFORMS.md](docs/PLATFORMS.md). The Xcode GUI dialog, the Rosetta install
+and a passworded `sudo` prompt still need a human at the keyboard.
+
+Before relying on it on a real machine:
 
 ```sh
 ./devsetup.sh --dry-run --yes && ./devsetup.sh --audit
@@ -947,6 +959,9 @@ Everything from the old script that was worth keeping — the data stack, delta 
 | File | What it is |
 |---|---|
 | [README.md](README.md) | what the project is, quick start, commands |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | repository layout and how the pieces fit together |
+| [docs/FAQ.md](docs/FAQ.md) | common questions and short answers |
+| [docs/PLATFORMS.md](docs/PLATFORMS.md) | platform support matrix and the WSL manual checklist |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | how to add a tool or a phase, house rules |
 | [CHANGELOG.md](CHANGELOG.md) | what changed in each release |
 | [SECURITY.md](SECURITY.md) | threat model and how to report an issue |

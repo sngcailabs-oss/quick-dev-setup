@@ -1,4 +1,9 @@
-# devsetup
+# Quick Dev Setup
+
+[![CI](https://github.com/sngcailabs-oss/quick-dev-setup/actions/workflows/ci.yml/badge.svg)](https://github.com/sngcailabs-oss/quick-dev-setup/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/sngcailabs-oss/quick-dev-setup?display_name=tag)](https://github.com/sngcailabs-oss/quick-dev-setup/releases)
+[![License: MIT](https://img.shields.io/github/license/sngcailabs-oss/quick-dev-setup)](LICENSE)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20WSL%20%7C%20Windows-blue)](docs/PLATFORMS.md)
 
 **Set up a developer machine in one run — and be able to ask it what you have.**
 
@@ -25,6 +30,11 @@ uninstalls anything and it never edits your dotfiles outside a marked block.
 
   Selected 2 item(s), about 35 MB
 ```
+
+### See it
+
+The [setup guide](setup-guide.md#what-a-run-looks-like) walks through a full run:
+the menu, the phase screen, and the end-of-run summary.
 
 ---
 
@@ -54,11 +64,13 @@ So the tool is built around four questions:
 **macOS**
 
 ```sh
-git clone https://github.com/OWNER/devsetup.git
-cd devsetup
-./devsetup.sh          # dispatcher, picks the macOS implementation
+git clone https://github.com/sngcailabs-oss/quick-dev-setup.git
+cd quick-dev-setup
+./quick-dev-setup.sh   # public entrypoint, picks the macOS implementation
 # or: ./devsetup-macos.sh
 ```
+
+`./devsetup.sh` is kept as a compatibility dispatcher and behaves the same.
 
 Handles Xcode Command Line Tools (including the GUI dialog), Rosetta 2 on Apple
 Silicon, and Homebrew. The Homebrew installer is allowed to ask for your password
@@ -67,9 +79,13 @@ rather than being forced into non-interactive mode.
 **Linux / WSL**
 
 ```sh
-./devsetup.sh          # dispatcher, picks the Linux implementation
+git clone https://github.com/sngcailabs-oss/quick-dev-setup.git
+cd quick-dev-setup
+./quick-dev-setup.sh   # public entrypoint, picks the Linux implementation
 # or: ./devsetup-linux.sh
 ```
+
+`./devsetup.sh` is kept as a compatibility dispatcher and behaves the same.
 
 Debian and Ubuntu. Adds the GitHub CLI, Kubernetes and HashiCorp apt repositories
 itself, and asks for your sudo password once.
@@ -130,7 +146,7 @@ change every item in every phase afterwards.
 
 | Task | macOS / Linux | Windows |
 |---|---|---|
-| Guided setup | `./devsetup.sh` | `.\devsetup.ps1` |
+| Guided setup | `./quick-dev-setup.sh` | `.\devsetup.ps1` |
 | Rehearse | `--dry-run` | `-DryRun` |
 | Inventory | `--audit` | `-Audit` |
 | Update installed tools | `--update` | `-Update` |
@@ -142,7 +158,7 @@ change every item in every phase afterwards.
 | Re-check done phases | `--verify` | `-Verify` |
 | One phase | `--phase 3` | `-Phase 3` |
 | Only some capabilities | `--items shell.tree,shell.ripgrep` | `-Items shell.tree,shell.ripgrep` |
-| Print removal commands | `--revert-plan` | — |
+| Print removal commands | `--revert-plan` | `-RevertPlan` |
 | Choose a preset | `--preset standard` | `-Preset standard` |
 | Project check | `--project .` | `-Project .` |
 | Save / apply a profile | `--export` / `--import` | `-Export` / `-Import` |
@@ -154,7 +170,20 @@ Exit codes: `0` done · `1` something failed · `3` prerequisites missing · `4`
 project's requirements are missing.
 
 Everything else — the phases, what each one installs, the platform differences and
-the troubleshooting — is in **[setup-guide.md](setup-guide.md)**.
+the troubleshooting — is in **[setup-guide.md](setup-guide.md)**. The
+**[platform matrix](docs/PLATFORMS.md)** lists what is supported where, and
+**[docs/FAQ.md](docs/FAQ.md)** answers the common questions.
+
+---
+
+## How it compares
+
+| Project | Model | Relationship |
+|---|---|---|
+| [Omakub](https://omakub.org/) | Opinionated Ubuntu desktop setup from 37signals | Also automates a full developer machine, but targets Ubuntu and a curated desktop. Quick Dev Setup covers macOS, Linux, WSL and Windows and lets you pick items in every phase. |
+| [thoughtbot laptop](https://github.com/thoughtbot/laptop) | macOS setup script maintained by thoughtbot | Similar one-command macOS setup. Quick Dev Setup also covers Linux, WSL and Windows, and adds `--audit`, resume, profiles and `--dry-run`. |
+| [Nix](https://nixos.org/) / NixOS | Declarative package management and reproducible system configuration | Strong reproducibility, but adopting Nix is a larger change. Quick Dev Setup drives the package managers a machine already has (Homebrew, apt/snap, winget) and does not replace them. |
+| [mise](https://mise.jdx.dev/) | Per-project runtime and tool version manager | Complementary: mise pins runtimes per repository, while Quick Dev Setup provisions the machine-level tools and runtimes around them. |
 
 ---
 
@@ -197,24 +226,12 @@ available. `--help`, `--version` and `--reset` do not touch the network.
 
 ---
 
-## Layout
+## Architecture
 
-```
-devsetup.sh             compatibility dispatcher
-devsetup-macos.sh       macOS entrypoint
-devsetup-linux.sh       Linux / WSL entrypoint
-catalog.json            single source: phases, items, checks, per-OS installers
-lib/common.sh           JSON reader, phases, UI, state, presets (shared)
-lib/platform-macos.sh   CLT, Rosetta, Homebrew, keg-only tools
-lib/platform-linux.sh   apt, snap, repositories, sudo
-devsetup.ps1            Windows
-docs/catalog.md         per-OS capability reference (generated)
-setup-guide.md          the detailed guide
-tools/selftest.sh       test harness for macOS and Linux
-tools/selftest.ps1      test harness for Windows
-tools/check-parity.sh   validates catalog.json
-tools/gen-catalog.sh    regenerates docs/catalog.md
-```
+The repository layout, the shared Bash engine, the platform layer, the state
+directory and the test harnesses are described in
+**[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**. Start there when you want to
+change a phase rather than just run one.
 
 The catalog of what to install lives in **`catalog.json`** as OS-neutral
 capability keys (`lang.node`), with a per-OS resolver deciding how. That is what
@@ -248,18 +265,21 @@ from upstream release feeds, without touching installed tools.
 .\tools\selftest.ps1                # Windows
 ```
 
-The harnesses install nothing, touch no real configuration, and run in CI on
-Ubuntu, macOS and Windows. CI also performs one real Homebrew install and removal
-(`tree` + `ripgrep`) on macOS, so the package-manager path is exercised end to end.
-The same path has been exercised on Windows with `winget` (`ripgrep` + `fd`,
-then removed) and on WSL/Ubuntu with `apt` (`tree` + `ripgrep`, then removed).
+The harnesses install nothing and touch no real configuration. CI runs the
+self-tests on Ubuntu, macOS and Windows (PowerShell 7 and Windows PowerShell
+5.1) — see the [CI workflow][ci]. Separate jobs exercise the real package-manager
+paths: `apt` and Homebrew install/removal of `tree` + `ripgrep`, and a `winget`
+install/uninstall of `ripgrep` + `fd`. WSL is documented as a manual checklist in
+[docs/PLATFORMS.md](docs/PLATFORMS.md) and is not a CI target.
+
+[ci]: https://github.com/sngcailabs-oss/quick-dev-setup/actions/workflows/ci.yml
 
 ---
 
 ## Maintainers and contact
 
-Maintained by the devsetup contributors. Use GitHub issues for bugs and feature
-requests. For security reports, use GitHub's private vulnerability reporting
+Maintained by the quick-dev-setup contributors. Use GitHub issues for bugs and
+feature requests. For security reports, use GitHub's private vulnerability reporting
 (Security → Report a vulnerability); there is no email address to keep current.
 
 ## Contributing
