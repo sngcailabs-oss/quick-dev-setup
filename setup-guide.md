@@ -106,10 +106,11 @@ chmod +x quick-dev-setup.sh devsetup.sh devsetup-macos.sh devsetup-linux.sh
 # or: ./devsetup-linux.sh
 ```
 
-Supports Debian and Ubuntu. Adds the GitHub CLI, Kubernetes and HashiCorp apt
-repositories itself. It elevates per command with `sudo` only where a package
-manager needs it: no root shell, no background sudo keep-alive. A vendor
-installer clears the cached ticket, so a later `apt` step may ask again.
+Supports Debian and Ubuntu. Adds the GitHub CLI, Kubernetes, HashiCorp, eza and
+Microsoft Azure CLI apt repositories itself. It elevates per command with `sudo`
+only where a package manager needs it: no root shell, no background sudo
+keep-alive. A vendor installer clears the cached ticket, so a later `apt` step
+may ask again.
 
 ### Windows
 
@@ -247,7 +248,7 @@ The run ends with a progress table, a health summary, any failures with retry in
 | Path | Change |
 |---|---|
 | `~/.zshrc` (or `.bash_profile`/`.bashrc` when `$SHELL` is bash) / PowerShell profile | One block between `# >>> devsetup >>>` markers, after a timestamped backup |
-| `git config --global` | `user.name` and `user.email`; delta pager settings when delta is selected and no pager is set; Git LFS filters when Git LFS is selected — all written directly with no marked block and no backup |
+| `git config --global` | `user.name` and `user.email`; delta pager settings (including `merge.conflictStyle zdiff3`) when delta is selected and no pager is set; Git LFS filters when Git LFS is selected — all written directly with no marked block and no backup |
 | macOS `defaults` | Only the items you tick in Phase 10 |
 
 **Never**
@@ -359,7 +360,7 @@ Sizes are approximate download sizes. `req` means always included.
 ### Phase 0 — Ready to install
 
 macOS: Xcode Command Line Tools (~1.5 GB), Rosetta 2 on Apple Silicon (~500 MB), Homebrew.
-Linux: apt, sudo check, third-party repositories (GitHub CLI, Kubernetes, HashiCorp).
+Linux: apt, sudo check, third-party repositories (GitHub CLI, Kubernetes, HashiCorp, eza, Azure CLI).
 Windows: winget check, Git.
 
 There is no selection here. Without this, nothing else can install.
@@ -529,7 +530,7 @@ of either.
 | Obsidian | 200 MB | 3 | architecture notes |
 | Postman | 250 MB | 3 | API testing |
 | Stats | 15 MB | 3 | menu bar system monitor (macOS) |
-| Rectangle | 15 MB | 3 | window snapping (macOS; Windows has FancyZones) |
+| Rectangle | 15 MB | 3 | window snapping (macOS; no catalog equivalent on Windows) |
 | AltTab | 10 MB | 3 | window switcher (macOS; built into Windows) |
 | DBeaver CE | 400 MB | 3 | universal database GUI (Linux/Windows; TablePlus covers macOS) |
 | Ulauncher | 20 MB | 3 | keyboard launcher (Linux; Raycast covers macOS) |

@@ -28,12 +28,12 @@ xcbeautify) are marked as macOS-only in the catalog and are skipped elsewhere.
 
 ## Linux
 
-Debian and Ubuntu are supported. The Linux layer adds the GitHub CLI, Kubernetes
-and HashiCorp `apt` repositories itself. It elevates per command with `sudo`
-only where a package manager needs it: it never runs a root shell and keeps no
-background sudo ticket. A vendor installer clears the cached ticket, so a later
-`apt` step may ask again. `snap`-based items require `snapd`; the script reports
-a missing `snap` rather than installing it silently.
+Debian and Ubuntu are supported. The Linux layer adds the GitHub CLI, Kubernetes,
+HashiCorp, eza and Microsoft Azure CLI `apt` repositories itself. It elevates
+per command with `sudo` only where a package manager needs it: it never runs a
+root shell and keeps no background sudo ticket. A vendor installer clears the
+cached ticket, so a later `apt` step may ask again. `snap`-based items require
+`snapd`; the script reports a missing `snap` rather than installing it silently.
 
 ## Windows
 

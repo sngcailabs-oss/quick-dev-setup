@@ -92,8 +92,9 @@ Progress, logs and exported profiles live under `~/.local/state/devsetup`
 Edits to your shell profile are always written with a timestamped backup and
 only inside `# >>> devsetup >>>` markers. Your global Git identity
 (`user.name`, `user.email`) is written directly with `git config --global`; so
-are the delta pager settings when delta is selected and no pager is set, and the
-Git LFS filters when Git LFS is selected. These have no marked block and no
+are the delta pager settings (including `merge.conflictStyle zdiff3`) when delta
+is selected and no pager is set, and the Git LFS filters when Git LFS is
+selected. These have no marked block and no
 backup. Nothing is uninstalled or downgraded, and a dry run persists nothing.
 The [README][readme] has the full list of guarantees.
 

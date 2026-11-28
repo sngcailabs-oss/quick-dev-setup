@@ -340,7 +340,7 @@ is incompatible with MIT, and we will not merge copied code without attribution.
    entries into a new dated version section. `1.0.0` is the first public release,
    and its section is already written.
 2. Bump `VERSION` in `lib/common.sh` and `$Script:Version` in `devsetup.ps1`.
-3. `./tools/selftest.sh && ./tools/check-parity.sh && shellcheck -S warning devsetup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh`
+3. `./tools/selftest.sh && ./tools/check-parity.sh && shellcheck -S warning devsetup.sh quick-dev-setup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh`
 4. Tag: `git tag -a v1.0.0 -m "v1.0.0" && git push --tags`. `v1.0.0` is the first
    public release; later releases follow the same pattern with their own version.
 5. The release workflow (`.github/workflows/release.yml`) runs on the tag. It

@@ -96,7 +96,8 @@ cd quick-dev-setup
 
 `./devsetup.sh` is kept as a compatibility dispatcher and behaves the same.
 
-Debian and Ubuntu. Adds the GitHub CLI, Kubernetes and HashiCorp apt repositories
+Debian and Ubuntu. Adds the GitHub CLI, Kubernetes, HashiCorp, eza and Microsoft
+Azure CLI apt repositories
 itself, and elevates per command with `sudo` only where a package manager needs
 it — it never runs a root shell and keeps no background sudo ticket. A vendor
 installer clears the cached ticket, so a later `apt` step may ask again.
@@ -210,8 +211,9 @@ the troubleshooting — is in **[setup-guide.md](setup-guide.md)**. The
 **Edits** your shell profile (usually `~/.zshrc`; `.bash_profile` or `.bashrc`
 when `$SHELL` is bash) inside a `# >>> devsetup >>>` block, after a timestamped
 backup. Git settings (`user.name`, `user.email`) are written directly with
-`git config --global`, along with the delta pager settings when delta is
-selected and no pager is set, and Git LFS filters when Git LFS is selected.
+`git config --global`, along with the delta pager settings (including
+`merge.conflictStyle zdiff3`) when delta is selected and no pager is set, and
+Git LFS filters when Git LFS is selected.
 They live in your normal Git config, not in a marked block, and no backup is
 taken for them.
 

@@ -116,10 +116,11 @@ mismatch leaves apt unchanged.
   change under us. The URL is not the pin: the downloaded key must still match the
   eza fingerprint, and any other key skips that repository instead of being
   trusted.
-- The Azure CLI repository serves `${codename}`, or Microsoft's own fallback
-  (`bookworm` on Debian, `jammy` on Ubuntu) for suites Microsoft does not publish
-  yet. The key fingerprint is pinned, so the fallback changes which package set is
-  offered, not who signed it.
+- The Azure CLI repository uses the running suite when Microsoft publishes it
+  (`bookworm`, `bullseye`, `focal`, `jammy`, `noble`). For a newer suite Microsoft
+  has not published yet, it falls back to Microsoft's own choice (`bookworm` on
+  Debian, `jammy` on Ubuntu). The key fingerprint is pinned, so the fallback
+  changes which package set is offered, not who signed it.
 - A repository whose `.list` file already exists is not touched again. A machine
   set up by an earlier version keeps the Kubernetes v1.31 line and any keyring written
   before this change until those files are removed or updated by hand.
@@ -143,6 +144,7 @@ fallback. Every remote URL devsetup fetches is listed here with its disposition.
 | `https://raw.githubusercontent.com/rust-lang/rustup/1.29.3/rustup-init.sh` | Rust (macOS, Linux) | Pinned to tag `1.29.3`; toolchains still come from rustup's signed release channel |
 | `https://raw.githubusercontent.com/ollama/ollama/v0.40.19/scripts/install.sh` | Ollama (Linux) | Pinned to tag `v0.40.19`; also passed `OLLAMA_VERSION=0.40.19` |
 | `https://github.com/jenv/jenv.git` | jenv (Linux) | Cloned with `--branch 0.6.0` from the catalog's `#0.6.0` fragment |
+| `https://github.com/pyenv/pyenv.git` | pyenv (Linux) | Cloned with `--branch v2.8.15` from the catalog's `#v2.8.15` fragment |
 | `https://raw.githubusercontent.com/Homebrew/install/e09ddecb4d4f4a3e776c00c62e010276133d1eed/install.sh` | Homebrew bootstrap (macOS) | Pinned by commit; refreshed with each release |
 | `jesseduffield/lazydocker` (`script-tag`) | lazydocker (Linux) | **Exception** — trust on first use: the latest release tag is looked up at install time and the installer is run from that tag. The tag is recorded in state; no hash is pinned. See below |
 | `https://api.github.com/repos/jesseduffield/lazydocker/releases/latest` and `https://raw.githubusercontent.com/jesseduffield/lazydocker/<tag>/scripts/install_update_linux.sh` | lazydocker (Linux), the `script-tag` lookup and fetch | **Exception** — the tag comes from the API at install time; the script is fetched from that tag and piped to `bash`. Same trust as the row above. See below |

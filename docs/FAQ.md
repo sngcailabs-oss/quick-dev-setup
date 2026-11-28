@@ -10,8 +10,9 @@ Yes, within its stated limits. It detects what is already installed and skips it
 never uninstalls or downgrades anything, and writes a timestamped backup before
 editing your shell profile. Shell-profile edits happen only inside
 `# >>> devsetup >>>` markers. Global Git settings (`user.name`, `user.email`) are
-set directly with `git config --global`, along with the delta pager settings and
-Git LFS filters when those items are selected, with no marked block and no backup.
+set directly with `git config --global`, along with the delta pager settings
+(including `merge.conflictStyle zdiff3`) and Git LFS filters when those items are
+selected, with no marked block and no backup.
 Start with `--dry-run --yes` or `--audit` to see exactly what it would do.
 
 ## Does it need `sudo`?

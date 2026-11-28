@@ -121,6 +121,13 @@ These were found by review and by the test harnesses:
   served from a mutable `main` branch, and states that Azure CLI no longer comes
   from snap. A self-test fails when a repository URL or fingerprint in
   `lib/platform-linux.sh` is missing from the policy.
+- A `--pin` value that is not a version (for example `lang.python=not-a-version`)
+  is rejected before it can reach an installer or be saved, instead of failing
+  later or persisting a typo.
+- Read-only and dry-run commands on a host without `jq` no longer write Python
+  bytecode caches into `$HOME`; the `python3` fallback runs with `-B`.
+- An invalid `--phase` reports the valid range before the missing-terminal
+  message, and early usage errors are now written to the run log.
 - Log paths in the docs include the process id; the guarantee sections name the
   delta pager settings and Git LFS filters that are written to the global Git
   config; `setup-guide.md` matches the catalog on cleanup tier, `pyenv-win`,
@@ -216,11 +223,11 @@ These were found by review and by the test harnesses:
 
 ### Verified
 
-- `tools/selftest.sh` on macOS 27 arm64: 130 passed, 0 failed, 6 skipped.
+- `tools/selftest.sh` on macOS 27 arm64: 134 passed, 0 failed, 6 skipped.
 - `tools/check-parity.sh`: `catalog.json` is valid, with 88 capabilities across 11
   phases. It checks the catalog schema only. It does not compare the Bash and
   PowerShell implementations.
-- CI run [46196896960](https://github.com/sngcailabs-oss/quick-dev-setup/actions/runs/46196896960)
+- CI run [46197096363](https://github.com/sngcailabs-oss/quick-dev-setup/actions/runs/46197096363)
   is green on Ubuntu, macOS and Windows for the launch changes. That includes
   both self-test harnesses (PowerShell 7 and Windows PowerShell 5.1), the `apt`,
   Homebrew and `winget` install/revert jobs, `shellcheck` and `actionlint`,
