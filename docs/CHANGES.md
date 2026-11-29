@@ -94,14 +94,14 @@ Every row above is traced to code, not inferred:
 - `lib/common.sh:330-390` and `4088` implicit `jq` install before the catalog read.
 - `devsetup.ps1:759-781` implicit `jq` install through winget on Windows.
 - `lib/common.sh:1888-1897` and `2228` `confirm()` and the install prompt.
-- `lib/platform-macos.sh:160-290` Command Line Tools, Rosetta 2, Homebrew.
+- `lib/platform-macos.sh:161-293` Command Line Tools, Rosetta 2, Homebrew.
 - `lib/platform-macos.sh:378-398` profile selection and macOS `defaults`.
-- `lib/platform-macos.sh:407-419` Brewfile snapshot.
-- `lib/platform-macos.sh:422-499` post-install wiring and revert commands.
-- `lib/platform-linux.sh:230-338` keyring verification, five repositories,
-  `apt-get update`.
-- `lib/platform-linux.sh:416-420` profile selection.
-- `lib/platform-linux.sh:445-520` post-install wiring and revert commands.
+- `lib/platform-macos.sh:407-421` Brewfile snapshot.
+- `lib/platform-macos.sh:422-504` post-install wiring and revert commands.
+- `lib/platform-linux.sh:219-341` keyring verification, five repositories,
+  `apt-get update` and the stale-index warning.
+- `lib/platform-linux.sh:416-423` profile selection.
+- `lib/platform-linux.sh:445-523` post-install wiring and revert commands.
 - `devsetup.ps1:83-126` state and log under `%LOCALAPPDATA%`.
 - `devsetup.ps1:913-970` Git identity and SSH key.
 - `devsetup.ps1:972-1049` `~/dev` workspace and data stack.
