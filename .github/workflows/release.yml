@@ -7,8 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to publish (for example v1.0.0)
+        description: Existing signed tag to publish (for example v1.0.0)
         required: true
+        type: string
 
 permissions:
   contents: read
@@ -26,37 +27,88 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+      # The CI gate reads workflow runs; everything else stays read-only.
+      actions: read
     steps:
+      # Always build from main's workflow context, but never trust it for the
+      # release content: the tag must prove its own ancestry and CI status.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: main
           persist-credentials: false
 
-      - name: resolve tag
+      - name: resolve and validate tag
         id: tag
         env:
           INPUT_TAG: ${{ github.event.inputs.tag }}
           REF_NAME: ${{ github.ref_name }}
         run: |
-          tag="${INPUT_TAG:-$REF_NAME}"
-          case "$tag" in
-            v*) ;;
-            *) echo "::error::release tags must start with v"; exit 1 ;;
-          esac
-          echo "name=$tag" >> "$GITHUB_OUTPUT"
+          set -u
+          tag="${INPUT_TAG:-${REF_NAME:-}}"
 
-      - name: verify signed tag (optional)
+          # Strict SemVer: vMAJOR.MINOR.PATCH, no pre-release or build suffix.
+          if [[ ! "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::tag '$tag' is not strict SemVer vMAJOR.MINOR.PATCH"
+            exit 1
+          fi
+
+          # Tags and main are fetched explicitly so a stale or shallow checkout
+          # cannot make the ancestry check pass on its own.
+          git fetch --tags --force origin main
+
+          sha="$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}" || true)"
+          if [ -z "$sha" ]; then
+            echo "::error::tag $tag does not exist or does not resolve to a commit"
+            exit 1
+          fi
+
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::tag $tag ($sha) is not an ancestor of main"
+            exit 1
+          fi
+
+          echo "name=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag $tag resolves to $sha on main"
+
+      - name: require signed tag
         env:
           TAG: ${{ steps.tag.outputs.name }}
+          ALLOW_UNSIGNED: ${{ vars.RELEASE_ALLOW_UNSIGNED_TAG }}
+          GPG_PUBLIC_KEY: ${{ vars.RELEASE_GPG_PUBLIC_KEY }}
         run: |
-          # Signing is optional for the launch; a failure here must not block a
-          # release, but the log records whether the tag was verifiable.
-          if git verify-tag "$TAG" >/dev/null 2>&1; then
-            echo "signed tag verified"
-          else
-            echo "::notice::tag $TAG is not GPG-signed; continuing"
+          # Repository variable RELEASE_GPG_PUBLIC_KEY (armored public key) lets
+          # the runner verify a maintainer's signature. It is public material.
+          if [ -n "${GPG_PUBLIC_KEY:-}" ]; then
+            GNUPGHOME="$(mktemp -d)"
+            export GNUPGHOME
+            printf '%s\n' "$GPG_PUBLIC_KEY" | gpg --batch --quiet --import
           fi
+
+          if git verify-tag "$TAG" >/dev/null 2>&1; then
+            echo "signed tag verified: $TAG"
+          elif [ "${ALLOW_UNSIGNED:-}" = "true" ]; then
+            echo "::warning::tag $TAG is unsigned and RELEASE_ALLOW_UNSIGNED_TAG=true"
+          else
+            echo "::error::tag $TAG is not signed; set repository variable RELEASE_ALLOW_UNSIGNED_TAG=true only for a documented exception"
+            exit 1
+          fi
+
+      - name: require successful CI for the tag commit
+        env:
+          SHA: ${{ steps.tag.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          runs="$(gh run list --commit "$SHA" --workflow ci.yml --json conclusion,headSha --limit 100)"
+          passed="$(printf '%s' "$runs" | jq -r --arg sha "$SHA" '[.[] | select(.headSha == $sha and .conclusion == "success")] | length')"
+          if [ "${passed:-0}" -lt 1 ]; then
+            echo "::error::no successful ci.yml run for commit $SHA"
+            printf '%s\n' "$runs"
+            exit 1
+          fi
+          echo "ci.yml succeeded for $SHA"
 
       - name: build source archive and checksum
         env:
@@ -69,20 +121,20 @@ jobs:
           ( cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256" )
           cat "dist/$name.tar.gz.sha256"
 
-      - name: extract release notes from CHANGELOG
+      - name: extract release notes from the tag
         env:
           TAG: ${{ steps.tag.outputs.name }}
         run: |
           set -euo pipefail
           version="${TAG#v}"
           mkdir -p dist
-          awk -v head="## [$version]" '
+          git show "$TAG:CHANGELOG.md" | awk -v head="## [$version]" '
             index($0, head) == 1 { on = 1; next }
             on && /^## \[/ { exit }
             on { print }
-          ' CHANGELOG.md > dist/release-notes.md
+          ' > dist/release-notes.md
           if [ ! -s dist/release-notes.md ]; then
-            echo "::error::CHANGELOG.md has no section for $version"
+            echo "::error::CHANGELOG.md at $TAG has no section for $version"
             exit 1
           fi
 

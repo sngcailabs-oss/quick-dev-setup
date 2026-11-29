@@ -341,9 +341,38 @@ is incompatible with MIT, and we will not merge copied code without attribution.
    and its section is already written.
 2. Bump `VERSION` in `lib/common.sh` and `$Script:Version` in `devsetup.ps1`.
 3. `./tools/selftest.sh && ./tools/check-parity.sh && shellcheck -S warning devsetup.sh quick-dev-setup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh`
-4. Tag: `git tag -a v1.0.0 -m "v1.0.0" && git push --tags`. `v1.0.0` is the first
-   public release; later releases follow the same pattern with their own version.
-5. The release workflow (`.github/workflows/release.yml`) runs on the tag. It
-   builds `quick-dev-setup-<tag>.tar.gz` and a `.sha256` checksum with
-   `git archive`, attests build provenance for the archive, and uses the matching
-   `CHANGELOG.md` section as the release body. Users can still clone or pin a tag.
+4. Tag on `main`: `git tag -s v1.0.0 -m "v1.0.0" && git push origin v1.0.0`.
+   Release tags are strict SemVer `vMAJOR.MINOR.PATCH` (no pre-release or build
+   suffix) and must be signed. `v1.0.0` is the first public release; later
+   releases follow the same pattern with their own version.
+5. The release workflow (`.github/workflows/release.yml`) runs on the tag and
+   refuses to publish unless every gate holds:
+   - the tag exists and resolves to a commit that is an ancestor of `main`;
+   - the tag name matches the strict SemVer pattern above;
+   - a `ci.yml` run for exactly that commit finished successfully;
+   - `git verify-tag` accepts the tag.
+   It then builds `quick-dev-setup-<tag>.tar.gz` and a `.sha256` checksum with
+   `git archive`, attests build provenance for the archive, and uses the
+   `CHANGELOG.md` section read from the tag as the release body. Users can still
+   clone or pin a tag.
+
+### Verifying the tag signature
+
+Sign release tags with `git tag -s`. Set the repository variable
+`RELEASE_GPG_PUBLIC_KEY` to the ASCII-armored public key that signs them so the
+runner can verify it; the public key is not secret and the private key never goes
+to CI.
+
+### Unsigned-tag exception
+
+Signature verification fails closed. The only bypass is the repository variable
+`RELEASE_ALLOW_UNSIGNED_TAG` set to exactly `true`; the run then logs
+`::warning::tag <tag> is unsigned and RELEASE_ALLOW_UNSIGNED_TAG=true`. Use it
+only for a documented exception, such as the first launch before a maintainer
+signing key exists, and unset it immediately afterwards. No other value enables
+the bypass.
+
+A `workflow_dispatch` run for an existing tag passes the same gates: a
+nonexistent, malformed, non-ancestor or unsigned tag is rejected, and re-running
+a release does not skip the checks. `tools/test-release-workflow.sh` asserts that
+these gates stay in the workflow and is run with the other lint checks.
