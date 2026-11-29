@@ -203,7 +203,8 @@
               "package": "htop"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "Unix-only process viewer; no native Windows build"
             }
           }
         },
@@ -247,7 +248,8 @@
               "package": "tmux"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "Unix terminal multiplexer; no native Windows build"
             }
           }
         },
@@ -291,7 +293,8 @@
               "package": "wget"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "Windows ships curl.exe; wget not installed"
             }
           }
         },
@@ -358,7 +361,8 @@
               "package": "zsh-autosuggestions"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "zsh plugin; the Windows profile uses PowerShell"
             }
           }
         },
@@ -380,7 +384,8 @@
               "package": "zsh-syntax-highlighting"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "zsh plugin; the Windows profile uses PowerShell"
             }
           }
         },
@@ -402,7 +407,8 @@
               "package": "zsh-completions"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "zsh plugin; the Windows profile uses PowerShell"
             }
           }
         }
@@ -753,7 +759,8 @@
               "extra": "~/.jenv"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "Unix shell shim for Java; no Windows build"
             }
           }
         },
@@ -1055,10 +1062,12 @@
               "package": "orbstack"
             },
             "linux": {
-              "type": "na"
+              "type": "na",
+              "why": "OrbStack is macOS-only"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "OrbStack is macOS-only"
             }
           }
         },
@@ -1343,7 +1352,8 @@
               "package": "redis-tools"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "Redis has no native Windows build; use WSL"
             }
           }
         },
@@ -1409,7 +1419,8 @@
               "package": "libnss3-tools"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "Windows mkcert uses the system store; NSS tools not needed"
             }
           }
         },
@@ -1427,7 +1438,8 @@
               "package": "tableplus"
             },
             "linux": {
-              "type": "na"
+              "type": "na",
+              "why": "macOS/Windows GUI; DBeaver covers Linux"
             },
             "windows": {
               "type": "winget",
@@ -1503,10 +1515,12 @@
               "package": "warp"
             },
             "linux": {
-              "type": "na"
+              "type": "na",
+              "why": "macOS-only terminal; no Linux build"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "macOS-only terminal; Windows skips it"
             }
           }
         },
@@ -1524,10 +1538,12 @@
               "package": "raycast"
             },
             "linux": {
-              "type": "na"
+              "type": "na",
+              "why": "macOS-only launcher; no Linux build"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "macOS-only launcher; Windows skips it"
             }
           }
         },
@@ -1569,10 +1585,12 @@
               "package": "iterm2"
             },
             "linux": {
-              "type": "na"
+              "type": "na",
+              "why": "macOS-only terminal; no Linux build"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "macOS-only terminal; Windows skips it"
             }
           }
         },
@@ -1590,7 +1608,8 @@
               "package": "obsidian"
             },
             "linux": {
-              "type": "na"
+              "type": "na",
+              "why": "No Linux installer in this catalog"
             },
             "windows": {
               "type": "winget",
@@ -1635,10 +1654,12 @@
               "package": "stats"
             },
             "linux": {
-              "type": "na"
+              "type": "na",
+              "why": "macOS menu-bar app; no Linux build"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "macOS menu-bar app; no Windows build"
             }
           }
         },
@@ -1656,10 +1677,12 @@
               "package": "rectangle"
             },
             "linux": {
-              "type": "na"
+              "type": "na",
+              "why": "macOS-only window manager; no Linux build"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "macOS-only window manager; Windows Snap covers it"
             }
           }
         },
@@ -1677,10 +1700,12 @@
               "package": "alt-tab"
             },
             "linux": {
-              "type": "na"
+              "type": "na",
+              "why": "macOS-only window switcher; no Linux build"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "macOS-only; Alt-Tab is built into Windows"
             }
           }
         },
@@ -1694,7 +1719,8 @@
           "check_windows": "any:cmd:dbeaver|app:C:\\Program Files\\DBeaver\\dbeaver.exe|app:%LOCALAPPDATA%\\DBeaver\\dbeaver.exe",
           "install": {
             "macos": {
-              "type": "na"
+              "type": "na",
+              "why": "Linux/Windows GUI; TablePlus covers macOS"
             },
             "linux": {
               "type": "snap",
@@ -1716,14 +1742,16 @@
           "check_windows": "na",
           "install": {
             "macos": {
-              "type": "na"
+              "type": "na",
+              "why": "Linux-only launcher; Raycast covers macOS"
             },
             "linux": {
               "type": "manual",
               "package": "No apt or snap package: download ulauncher_*_all.deb from https://github.com/Ulauncher/ulauncher/releases/latest and run sudo apt install ./ulauncher_*_all.deb"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "Linux-only launcher; no Windows build"
             }
           }
         },
@@ -1741,10 +1769,12 @@
               "package": "mas"
             },
             "linux": {
-              "type": "na"
+              "type": "na",
+              "why": "Mac App Store CLI; macOS-only"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "Mac App Store CLI; macOS-only"
             }
           }
         },
@@ -1762,10 +1792,12 @@
               "package": "swiftlint"
             },
             "linux": {
-              "type": "na"
+              "type": "na",
+              "why": "macOS-only Swift linter in this catalog"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "macOS-only Swift linter in this catalog"
             }
           }
         },
@@ -1783,10 +1815,12 @@
               "package": "xcbeautify"
             },
             "linux": {
-              "type": "na"
+              "type": "na",
+              "why": "Formats xcodebuild output; macOS-only"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "Formats xcodebuild output; macOS-only"
             }
           }
         }
@@ -1978,7 +2012,8 @@
               "package": "ws.brewfile"
             },
             "linux": {
-              "type": "na"
+              "type": "na",
+              "why": "Homebrew Brewfile snapshot; no Homebrew on Linux"
             },
             "windows": {
               "type": "action",
@@ -2029,10 +2064,12 @@
               "package": "fin.defaults"
             },
             "linux": {
-              "type": "na"
+              "type": "na",
+              "why": "macOS defaults tweaks; no Linux equivalent"
             },
             "windows": {
-              "type": "na"
+              "type": "na",
+              "why": "macOS defaults tweaks; no Windows equivalent"
             }
           }
         },
