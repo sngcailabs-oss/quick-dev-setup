@@ -138,8 +138,8 @@ The plan does not touch configuration. Everything in the next section is manual.
 Script installers, git clones, manual items and the Linux Chrome `.deb` cannot
 be attributed, so the plan omits them. Remove them with the uninstaller the tool
 provides, or delete the directory the installer reported at the end of its run.
-The next section lists the common ones, including uv, fnm, pyenv-win and the
-Linux Chrome package.
+The script-installer section below lists the common ones, including uv, fnm,
+pyenv-win and the Linux Chrome package.
 
 ## What it does not undo
 
@@ -198,6 +198,7 @@ uv cache dir
 uv tool dir
 uv python uninstall <version>
 uv tool uninstall <tool>
+# Only if `command -v uv` and `command -v uvx` print these paths:
 rm -f ~/.local/bin/uv ~/.local/bin/uvx
 ```
 
@@ -557,9 +558,10 @@ nothing:
 
 It does not remove logs or `profile.tsv`. Because the state file also holds
 pins, resolved tags, extra versions, the preset and the
-`INSTALLED_<capability>` markers, a reset forgets those too. It removes no
-packages. It also does not remove the Windows
-`%USERPROFILE%\.devsetup\profile-applied` marker.
+`INSTALLED_<capability>` markers, a reset forgets those too, and a later
+`--revert-plan` has no install history to attribute. It removes no packages. It
+also does not remove the Windows `%USERPROFILE%\.devsetup\profile-applied`
+marker.
 
 ## Check that the removals worked
 
