@@ -124,10 +124,63 @@ upd_chrome() {
     log_error "could not update Chrome"; return 1
 }
 
+# ── apt index refresh ───────────────────────────────────────────────────────
+# A failed `apt-get update` used to be silent (`|| true`), so an install could
+# fail later for a package the host actually publishes. It stays non-fatal by
+# default, but the run now names the repositories that failed and, when a
+# person is watching, asks before continuing on stale indexes. Automation that
+# cannot tolerate stale indexes sets DEVSETUP_REQUIRE_APT_FRESH=1 to fail closed.
+APT_STALE_WARNING='apt indexes may be stale because apt-get update did not succeed'
+
+# Returns 0 to continue with whatever indexes are on disk, 1 to stop.
+apt_update_indexes() {
+    local message="${1:-Updating package lists...}" output rc=0 repo line
+    if [[ "${DRY_RUN:-0}" == "1" ]]; then
+        info "[dry-run] sudo apt-get update"
+        warn "[dry-run] $APT_STALE_WARNING; a real run warns and asks before continuing"
+        return 0
+    fi
+    info "$message"
+    output=$(DEBIAN_FRONTEND=noninteractive run_sudo apt-get update 2>&1) || rc=$?
+    if [[ "$rc" -eq 0 ]]; then return 0; fi
+
+    # apt prints "Err:1 <url> ..." and "W: Failed to fetch <url>" lines. Name
+    # the repository instead of the whole transcript so the warning stays short
+    # and the failed mirror can be fixed.
+    while IFS= read -r line; do
+        case "$line" in
+            Err:*)                repo="${line#* }" ;;
+            *"Failed to fetch "*) repo="${line#*Failed to fetch }" ;;
+            *)                    continue ;;
+        esac
+        repo="${repo%% *}"
+        [[ -n "$repo" ]] || continue
+        warn "  repository failed: $repo"
+        log_warn "apt repository failed: $repo"
+    done <<< "$output"
+
+    warn "$APT_STALE_WARNING"
+    log_warn "apt-get update failed (exit $rc): $APT_STALE_WARNING"
+
+    if [[ "${DEVSETUP_REQUIRE_APT_FRESH:-0}" == "1" ]]; then
+        error "DEVSETUP_REQUIRE_APT_FRESH=1: refusing to continue with stale apt indexes."
+        return 1
+    fi
+    # --yes means "do not ask". Keep the historical non-fatal behaviour there;
+    # a person at a terminal still gets the choice.
+    if [[ "${ASSUME_YES:-0}" != "1" ]] && [[ -t 0 ]]; then
+        if ! confirm "Continue with possibly stale apt indexes?"; then
+            error "Stopped: the apt indexes could not be refreshed."
+            return 1
+        fi
+    fi
+    return 0
+}
+
 # ── Phase 0 preflight ───────────────────────────────────────────────────────
 platform_preflight() {
     if [[ "$DRY_RUN" == "1" ]]; then
-        info "[dry-run] sudo apt-get update"
+        apt_update_indexes
         info "[dry-run] add third-party repositories for GitHub CLI, Kubernetes, HashiCorp, eza and Azure CLI"
         if ! has_cmd apt-get; then
             warn "apt-get was not found; a real run would stop here."
@@ -157,8 +210,7 @@ platform_preflight() {
         # timeout, and each privileged command goes through run_sudo. Vendor
         # installers drop the ticket before they run (see drop_sudo_ticket).
     fi
-    info "Updating package lists..."
-    DEBIAN_FRONTEND=noninteractive run_sudo apt-get update >/dev/null 2>&1 || true
+    apt_update_indexes || return 1
     ensure_linux_repos
 }
 
@@ -284,7 +336,7 @@ ensure_linux_repos() {
         "deb [arch=${arch} signed-by=/etc/apt/keyrings/microsoft-azure.gpg] https://packages.microsoft.com/repos/azure-cli/ ${azure_suite} main" \
         "BC528686B50D79E339D3721CEB3E94ADBE1229CF"
 
-    DEBIAN_FRONTEND=noninteractive run_sudo apt-get update >/dev/null 2>&1 || true
+    apt_update_indexes "Refreshing package lists with the new repositories..." || return 1
 }
 
 # ── Shell profile block ─────────────────────────────────────────────────────

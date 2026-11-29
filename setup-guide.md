@@ -295,7 +295,28 @@ The state file is the whole trick. Every behaviour below follows from it.
 ./devsetup.sh --status     # what is done
 ./devsetup.sh --verify     # re-check done phases against reality
 ./devsetup.sh --audit      # every item: installed / missing / skipped
-./devsetup.sh --reset       # forget progress, keep the tools
+./devsetup.sh --reset      # forget progress, keep the tools
+```
+
+### When a phase fails part-way
+
+Installs are additive and re-runnable, so the fix is normally to run the same command
+again. The failed item stays selected, installed items are skipped, and nothing is
+installed twice.
+
+- `--status` shows the phase as `FAILED`; the next run retries only its missing items.
+- Re-run the same command, or `./devsetup.sh --phase N --yes` for that phase alone.
+- `--verify` re-queues a phase if a tool was removed after it was marked done.
+- `--dry-run` prints the plan again without writing state.
+- `--reset` forgets progress; it never uninstalls a tool.
+
+On Debian/Ubuntu and WSL, if Phase 0 prints `apt indexes may be stale`, `apt-get
+update` failed and the run continued on the old lists. Fix the network or the mirror
+and rerun. Set `DEVSETUP_REQUIRE_APT_FRESH=1` to turn that warning into a failure
+(exit 1) for unattended runs:
+
+```sh
+DEVSETUP_REQUIRE_APT_FRESH=1 ./devsetup.sh --phase 0 --yes
 ```
 
 ---

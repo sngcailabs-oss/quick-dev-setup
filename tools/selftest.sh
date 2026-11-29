@@ -887,6 +887,226 @@ check "npm-global update is marked update-available" \
 check "an npm-global absent from npm outdated is not flagged" \
       "grep -qx 'current=0' '$sandbox/npm-update.txt'"
 
+# ── apt index refresh ───────────────────────────────────────────────────────
+# A failed `apt-get update` is a warning by default, asks a person before
+# continuing, and fails closed when DEVSETUP_REQUIRE_APT_FRESH=1. The fake
+# apt-get below fails only `update`; installs stay fake and succeed.
+aptbin="$sandbox/apt-refresh-bin"
+aptlog="$sandbox/apt-refresh.log"
+aptmarker="$sandbox/apt-refresh.marker"
+mkdir -p "$aptbin"
+cat > "$aptbin/apt-get" <<'SH'
+#!/usr/bin/env bash
+case "$1" in
+    update)
+        printf 'Err:1 http://apt.example.invalid stable InRelease\n' >&2
+        printf 'W: Failed to fetch http://apt.example.invalid stable InRelease  Could not connect\n' >&2
+        exit 100 ;;
+    install) exit 0 ;;
+esac
+exit 0
+SH
+cat > "$aptbin/sudo" <<'SH'
+#!/usr/bin/env bash
+case "$1" in
+    -n) shift; exec "$@" ;;
+    -v) exit 0 ;;
+    *)  exec "$@" ;;
+esac
+SH
+chmod +x "$aptbin/apt-get" "$aptbin/sudo"
+
+aptwrap="$sandbox/apt-refresh.sh"
+cat > "$aptwrap" <<'EOS'
+set -uo pipefail
+DEVSETUP_SOURCE_ONLY=1
+export DEVSETUP_SOURCE_ONLY
+. "$ROOT/lib/common.sh"
+. "$ROOT/lib/platform-linux.sh"
+OS=linux
+PLATFORM_LABEL=Linux
+ARCH=$(uname -m)
+DRY_RUN=0
+READ_ONLY=0
+NO_WRITE=0
+ASSUME_YES="${WRAP_YES:-0}"
+LOG_FILE="$WRAP_LOG"
+export OS PLATFORM_LABEL ARCH DRY_RUN READ_ONLY NO_WRITE ASSUME_YES LOG_FILE
+ensure_linux_repos() { printf 'repos reached\n' >> "$WRAP_MARKER"; }
+if platform_preflight; then rc=0; else rc=$?; fi
+printf 'rc=%s\n' "$rc"
+exit "$rc"
+EOS
+
+: > "$aptlog"
+: > "$aptmarker"
+PATH="$aptbin:$fakebin" ROOT="$root" WRAP_LOG="$aptlog" WRAP_MARKER="$aptmarker" WRAP_YES=1 \
+    bash "$aptwrap" >"$sandbox/apt-refresh.out" 2>&1
+apt_rc=$?
+check "apt update failure with --yes still proceeds" "[ $apt_rc -eq 0 ] && grep -qx 'rc=0' '$sandbox/apt-refresh.out'"
+check "apt update failure warns that the indexes may be stale" \
+      "grep -q 'apt indexes may be stale' '$sandbox/apt-refresh.out'"
+check "apt update failure names the failing repository" \
+      "grep -q 'repository failed: http://apt.example.invalid' '$sandbox/apt-refresh.out'"
+check "apt update failure with --yes still reaches the repository step" \
+      "grep -qx 'repos reached' '$aptmarker'"
+check "apt update failure is recorded in the log" \
+      "grep -q 'apt-get update failed (exit 100)' '$aptlog'"
+check "apt repository failure is recorded in the log" \
+      "grep -q 'apt repository failed: http://apt.example.invalid' '$aptlog'"
+
+: > "$aptmarker"
+PATH="$aptbin:$fakebin" ROOT="$root" WRAP_LOG="$aptlog" WRAP_MARKER="$aptmarker" WRAP_YES=1 \
+    DEVSETUP_REQUIRE_APT_FRESH=1 bash "$aptwrap" >"$sandbox/apt-refresh-strict.out" 2>&1
+strict_rc=$?
+check "DEVSETUP_REQUIRE_APT_FRESH=1 fails closed" \
+      "[ $strict_rc -eq 1 ] && grep -qx 'rc=1' '$sandbox/apt-refresh-strict.out'"
+check "require-fresh names the setting that stopped it" \
+      "grep -q 'DEVSETUP_REQUIRE_APT_FRESH=1' '$sandbox/apt-refresh-strict.out'"
+check "require-fresh stops before the repository step" "[ ! -s '$aptmarker' ]"
+
+if [[ "$os_name" == "Linux" ]]; then
+    # End to end: a real run with --yes exits 1 and leaves Phase 0 undone.
+    rf_home="$sandbox/apt-strict-home"
+    rf_state="$sandbox/apt-strict-state"
+    mkdir -p "$rf_home" "$rf_state"
+    printf 'PRESET=starter\n' > "$rf_state/state"
+    PATH="$aptbin:$fakebin" HOME="$rf_home" DEVSETUP_STATE_DIR="$rf_state" \
+        DEVSETUP_REQUIRE_APT_FRESH=1 "$script" --phase 0 --yes \
+        >"$sandbox/apt-strict-e2e.out" 2>&1
+    strict_e2e_rc=$?
+    check "require-fresh with --yes exits 1 end to end" "[ $strict_e2e_rc -eq 1 ]"
+    check "require-fresh end to end leaves Phase 0 undone" \
+          "! grep -q '^PHASE_0=DONE' '$rf_state/state'"
+else
+    skp "require-fresh end-to-end run (Linux-only entrypoint)"
+fi
+
+# The dry run must show the same warning without touching apt. The OS override
+# makes the Linux layer runnable on macOS, and nothing is executed.
+reset_state
+DEVSETUP_OS_OVERRIDE=linux "$script" --dry-run --yes --phase 0 \
+    >"$sandbox/apt-refresh-dry.out" 2>&1
+apt_dry_rc=$?
+check "dry-run apt update exits 0" "[ $apt_dry_rc -eq 0 ]"
+check "dry-run apt update prints the stale-index warning" \
+      "grep -q 'apt indexes may be stale' '$sandbox/apt-refresh-dry.out'"
+check "dry-run apt update still shows the update command" \
+      "grep -qF '[dry-run] sudo apt-get update' '$sandbox/apt-refresh-dry.out'"
+
+# ── adversarial inputs ──────────────────────────────────────────────────────
+# Hostile profile rows, tampered state, odd paths and a failed-phase rerun must
+# be handled without a crash, an injection or a wrong skip.
+
+# 1. An --import row whose 10k-character value contains a tab: the columns
+#    split, the huge value reaches the extras validator, and it is rejected
+#    before uv/fnm can see it.
+adv_home="$sandbox/adv-import-home"
+adv_state="$sandbox/adv-import-state"
+mkdir -p "$adv_home" "$adv_state"
+printf 'PHASE_0=DONE\n' > "$adv_state/state"
+hostile_profile="$sandbox/hostile-profile.tsv"
+{
+    printf 'capability\tselected\tversion\textras\n'
+    printf 'lang.python\t1\t3.12\t'
+    head -c 5000 /dev/zero | tr '\0' '!'
+    printf '\t'
+    head -c 5000 /dev/zero | tr '\0' '!'
+    printf '\n'
+} > "$hostile_profile"
+HOME="$adv_home" DEVSETUP_STATE_DIR="$adv_state" \
+    "$script" --dry-run --yes --items lang.python --import "$hostile_profile" \
+    >"$sandbox/adv-import.out" 2>&1
+adv_import_rc=$?
+check "a 10k --import value is rejected" "[ $adv_import_rc -eq 1 ]"
+check "the 10k --import row is named as rejected extras" \
+      "grep -q 'Profile rejected: invalid extras for lang.python' '$sandbox/adv-import.out'"
+check "the 10k --import row is not written to state" \
+      "! grep -qF '!!!!!!!!!!!!!!!!!!!!' '$adv_state/state'"
+check "the hostile import run has no shell-level error" \
+      "! grep -qE 'command not found|unbound variable|syntax error' '$sandbox/adv-import.out'"
+
+# 2. A tampered state file: an unknown key carrying 1 MB, plus a phase number
+#    that does not exist. Read-only and plan modes must ignore both.
+tam_home="$sandbox/adv-tamper-home"
+tam_state="$sandbox/adv-tamper-state"
+mkdir -p "$tam_home" "$tam_state"
+{
+    printf 'PHASE_0=DONE\nUNKNOWN_KEY='
+    head -c 1048576 /dev/zero | tr '\0' 'Z'
+    printf '\nPHASE_99=DONE\n'
+} > "$tam_state/state"
+tam_before=$(hash_of "$tam_state/state")
+HOME="$tam_home" DEVSETUP_STATE_DIR="$tam_state" "$script" --status \
+    >"$sandbox/adv-tamper.out" 2>&1
+tam_rc=$?
+tam_after=$(hash_of "$tam_state/state")
+check "a 1 MB unknown state value does not break --status" "[ $tam_rc -eq 0 ]"
+check "--status still lists the real phases" \
+      "grep -q 'Comfortable terminal' '$sandbox/adv-tamper.out'"
+check "--status never prints the 1 MB value" \
+      "! grep -q 'ZZZZZZZZZZ' '$sandbox/adv-tamper.out'"
+check "--status leaves a tampered state file byte-identical" "[ '$tam_before' = '$tam_after' ]"
+HOME="$tam_home" DEVSETUP_STATE_DIR="$tam_state" "$script" --dry-run --yes --phase 1 \
+    >"$sandbox/adv-tamper-plan.out" 2>&1
+check "a tampered state file does not break a rerun plan" "[ $? -eq 0 ]"
+check "the tampered-state plan has no shell-level error" \
+      "! grep -qE 'command not found|unbound variable|syntax error' '$sandbox/adv-tamper-plan.out'"
+
+# 3. A workspace under a HOME with spaces and a non-ASCII character. The state
+#    directory has spaces too, so the log path is exercised as well.
+ws_home="$sandbox/home with space ü"
+ws_state="$sandbox/state wïth space"
+mkdir -p "$ws_home" "$ws_state"
+printf 'PHASE_0=DONE\n' > "$ws_state/state"
+HOME="$ws_home" DEVSETUP_STATE_DIR="$ws_state" "$script" --items ws.dirs --yes \
+    >"$sandbox/adv-workspace.out" 2>&1
+ws_rc=$?
+check "a HOME with spaces and non-ASCII runs" "[ $ws_rc -eq 0 ]"
+check "workspace folders are created under that path" \
+      "[ -d '$ws_home/developer/personal' ] && [ -d '$ws_home/developer/open-source' ]"
+check "the run writes its log under the spaced state directory" \
+      "ls '$ws_state'/setup-*.log >/dev/null 2>&1"
+check "the spaced-path run has no shell-level error" \
+      "! grep -qE 'command not found|unbound variable|syntax error' '$sandbox/adv-workspace.out'"
+
+# 4. A symlinked profile that already contains a managed block: the link stays
+#    a link, the stale body is replaced once, and user lines survive.
+link_home="$sandbox/adv-link-home"
+mkdir -p "$link_home/dotfiles"
+printf 'export KEEP=1\n# >>> devsetup >>>\nSTALE_BODY\n# <<< devsetup <<<\nexport AFTER=1\n' \
+    > "$link_home/dotfiles/zshrc"
+ln -sf "$link_home/dotfiles/zshrc" "$link_home/.zshrc"
+bash "$blocktest" "$link_home/.zshrc" >/dev/null 2>&1
+link_rc=$?
+bash "$blocktest" "$link_home/.zshrc" >/dev/null 2>&1
+check "a symlinked profile with a managed block is rewritten" "[ $link_rc -eq 0 ]"
+check "the symlink stays a symlink" "[ -L '$link_home/.zshrc' ]"
+check "the managed block appears exactly once after a rerun" \
+      "[ \"\$(grep -c '^# >>> devsetup >>>' '$link_home/dotfiles/zshrc')\" = 1 ]"
+check "the stale managed body is gone" \
+      "! grep -q STALE_BODY '$link_home/dotfiles/zshrc'"
+check "user lines outside the block survive" \
+      "grep -q 'export KEEP=1' '$link_home/dotfiles/zshrc' && grep -q 'export AFTER=1' '$link_home/dotfiles/zshrc'"
+check "the backup is kept beside the symlink target" \
+      "ls '$link_home/dotfiles'/zshrc.bak.* >/dev/null 2>&1"
+
+# 5. A rerun after PHASE_1=FAILED must run the phase again, not skip it.
+printf 'PHASE_0=DONE\nPHASE_1=FAILED\n' > "$STATEF"
+"$script" --status >"$sandbox/adv-failed-status.out" 2>&1
+check "--status keeps a FAILED phase visible as FAILED" \
+      "grep -qE 'fail +1 +Comfortable terminal +FAILED' '$sandbox/adv-failed-status.out'"
+"$script" --dry-run --yes --preset starter >"$sandbox/adv-failed-rerun.out" 2>&1
+failed_rerun_rc=$?
+check "a rerun after PHASE_1=FAILED exits 0" "[ $failed_rerun_rc -eq 0 ]"
+check "a rerun after PHASE_1=FAILED plans the phase again" \
+      "grep -q 'Phase 1 · Comfortable terminal' '$sandbox/adv-failed-rerun.out'"
+check "a rerun after PHASE_1=FAILED plans a phase-1 install" \
+      "grep -qE '(brew install|apt-get install -y) tree' '$sandbox/adv-failed-rerun.out'"
+check "a rerun after PHASE_1=FAILED does not claim it is done" \
+      "! grep -qE 'Phase 1 .*already (done|installed)' '$sandbox/adv-failed-rerun.out'"
+reset_state
+
 # ── preset escalation ───────────────────────────────────────────────────────
 printf 'PHASE_0=DONE\nPHASE_4=DONE\nPRESET=standard\n' > "$STATEF"
 "$script" --preset full --verify >/dev/null 2>&1
