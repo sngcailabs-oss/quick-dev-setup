@@ -7,7 +7,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-### Changed
+### Added
 
 - Add copy-pasteable dry-run commands to every phase in the setup guide.
 
@@ -253,3 +253,4 @@ These were found by review and by the test harnesses:
   symlinks instead of replacing them.
 
 [1.0.0]: https://github.com/sngcailabs-oss/quick-dev-setup/releases/tag/v1.0.0
+[Unreleased]: https://github.com/sngcailabs-oss/quick-dev-setup/compare/v1.0.0...HEAD
