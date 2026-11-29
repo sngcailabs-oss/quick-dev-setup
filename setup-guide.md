@@ -149,7 +149,7 @@ Every script supports a full rehearsal:
 ### 1. The menu
 
 ```
-  Developer machine setup   v1.0.0
+  Developer machine setup   v1.0.1
   macOS · arm64 · Homebrew checked during setup
 
   What do you want to do?
@@ -790,7 +790,7 @@ That does not remove a single package.
 # os	macOS
 # preset	standard
 # created	2026-11-03 17:04:11
-# ver	1.0.0
+# ver	1.0.1
 capability	selected
 shell.starship	1
 lang.node	1
@@ -984,7 +984,7 @@ for the current result of every job.
 | `install-windows` | Windows | real `winget` install and uninstall of `ripgrep` + `fd` |
 | `docs` | Ubuntu | relative markdown links and a current generated catalog |
 
-The 1.0.0 release records its macOS self-test result in [CHANGELOG.md](CHANGELOG.md). WSL is a manual checklist, not a CI target: see
+The 1.0.1 release records its macOS self-test result in [CHANGELOG.md](CHANGELOG.md). WSL is a manual checklist, not a CI target: see
 [docs/PLATFORMS.md](docs/PLATFORMS.md). The Xcode GUI dialog, the Rosetta install
 and a passworded `sudo` prompt still need a human at the keyboard.
 

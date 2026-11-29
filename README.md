@@ -315,25 +315,25 @@ install/uninstall of `ripgrep` + `fd`. WSL is documented as a manual checklist i
 ## Verify the release
 
 Each GitHub release is built by the [release workflow][release] from its tag. For
-example, `v1.0.0` attaches:
+example, `v1.0.1` attaches:
 
-- `quick-dev-setup-v1.0.0.tar.gz`: source archive of the tag
-- `quick-dev-setup-v1.0.0.tar.gz.sha256`: SHA-256 checksum of the archive
-- `quick-dev-setup-v1.0.0.intoto.jsonl`: build provenance attestation bundle
+- `quick-dev-setup-v1.0.1.tar.gz`: source archive of the tag
+- `quick-dev-setup-v1.0.1.tar.gz.sha256`: SHA-256 checksum of the archive
+- `quick-dev-setup-v1.0.1.intoto.jsonl`: build provenance attestation bundle
 
 Check the checksum in the folder you downloaded to. The checksum file names the
 archive without a path:
 
 ```sh
-sha256sum -c quick-dev-setup-v1.0.0.tar.gz.sha256      # Linux
-shasum -a 256 -c quick-dev-setup-v1.0.0.tar.gz.sha256  # macOS
+sha256sum -c quick-dev-setup-v1.0.1.tar.gz.sha256      # Linux
+shasum -a 256 -c quick-dev-setup-v1.0.1.tar.gz.sha256  # macOS
 ```
 
 Verify the build provenance with the [GitHub CLI](https://cli.github.com/) (`gh`),
 which checks the archive against the attestation stored for this repository:
 
 ```sh
-gh attestation verify quick-dev-setup-v1.0.0.tar.gz --repo sngcailabs-oss/quick-dev-setup
+gh attestation verify quick-dev-setup-v1.0.1.tar.gz --repo sngcailabs-oss/quick-dev-setup
 ```
 
 A passing check shows the archive was built by this repository's release workflow.

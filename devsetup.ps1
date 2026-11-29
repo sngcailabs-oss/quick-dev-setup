@@ -1,6 +1,6 @@
 # =============================================================================
 #  devsetup.ps1  -  one interactive setup for a Windows developer machine
-#  Windows 10 / 11 - PowerShell 5.1+                                    v1.0.0
+#  Windows 10 / 11 - PowerShell 5.1+                                    v1.0.1
 #
 #  This is the Windows twin of devsetup.sh. Same screens, same phase numbers,
 #  same capability keys, same state format, same profile file. Only the
@@ -45,7 +45,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Script:Version = '1.0.0'
+$Script:Version = '1.0.1'
 $Script:Prog = 'devsetup.ps1'
 
 $Script:DryRun  = [bool]$DryRun

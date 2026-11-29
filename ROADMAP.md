@@ -10,7 +10,7 @@ for how items get accepted are in [GOVERNANCE.md](GOVERNANCE.md).
 
 The launch baseline: a stranger can clone, run, and trust the result.
 
-- **v1.0.0, the first public release.** Clean clone, working entrypoint, hermetic
+- **v1.0.1, the first public release.** Clean clone, working entrypoint, hermetic
   tests, no personal data in the history or the code.
 - **Keep it running on real machines.** Homebrew, apt and winget drift; every
   package id and check that breaks gets fixed, and the weekly CI run is what tells us.

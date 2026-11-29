@@ -9,11 +9,15 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 No changes yet.
 
-## [1.0.0] - 2026-11-29
+## [1.0.1] - 2026-11-29
 
 First public release. This is the cross-platform rewrite under the Quick Dev Setup
 name. The previous artefact was a set of one-shot Ubuntu scripts plus a monolithic
 macOS guide; both remain in the parent repository and are untouched.
+
+The release is `v1.0.1`, not `v1.0.0`: an earlier draft release used the `v1.0.0`
+name and was deleted, and GitHub still reserves that tag name, so it cannot be
+created again. Nothing was published under `v1.0.0`.
 
 ### Added
 
@@ -275,5 +279,5 @@ These were found by review and by the test harnesses:
 - Managed-block edits abort on an unbalanced marker pair and write through
   symlinks instead of replacing them.
 
-[1.0.0]: https://github.com/sngcailabs-oss/quick-dev-setup/releases/tag/v1.0.0
-[Unreleased]: https://github.com/sngcailabs-oss/quick-dev-setup/compare/v1.0.0...HEAD
+[1.0.1]: https://github.com/sngcailabs-oss/quick-dev-setup/releases/tag/v1.0.1
+[Unreleased]: https://github.com/sngcailabs-oss/quick-dev-setup/compare/v1.0.1...HEAD

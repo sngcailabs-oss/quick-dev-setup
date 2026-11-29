@@ -341,13 +341,14 @@ is incompatible with MIT, and we will not merge copied code without attribution.
 ## Releasing
 
 1. Update `CHANGELOG.md`. For a post-release version, move the `## [Unreleased]`
-   entries into a new dated version section. `1.0.0` is the first public release,
+   entries into a new dated version section. `1.0.1` is the first public release,
    and its section is already written.
 2. Bump `VERSION` in `lib/common.sh` and `$Script:Version` in `devsetup.ps1`.
 3. `./tools/selftest.sh && ./tools/check-parity.sh && shellcheck -S warning devsetup.sh quick-dev-setup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh`
-4. Tag on `main`: `git tag -s v1.0.0 -m "v1.0.0" && git push origin v1.0.0`.
+4. Tag on `main`: `git tag -s v1.0.1 -m "v1.0.1" && git push origin v1.0.1`.
    Release tags are strict SemVer `vMAJOR.MINOR.PATCH` (no pre-release or build
-   suffix) and must be signed. `v1.0.0` is the first public release; later
+   suffix) and must be signed. `v1.0.1` is the first public release (`v1.0.0` is
+   reserved by GitHub after a deleted draft and cannot be recreated); later
    releases follow the same pattern with their own version.
 5. The release workflow (`.github/workflows/release.yml`) runs on the tag and
    refuses to publish unless every gate holds:

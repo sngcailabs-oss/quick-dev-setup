@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  devsetup.sh  —  one interactive setup for a developer machine
-#  macOS · Linux · WSL                                        v1.0.0
+#  macOS · Linux · WSL                                        v1.0.1
 #
 #  Same screens, same phases, same flags, same state format on every OS.
 #  Only the package backend differs (brew on macOS, apt + snap on Linux).
@@ -37,7 +37,7 @@
 
 set -euo pipefail
 
-VERSION="1.0.0"
+VERSION="1.0.1"
 PROG="devsetup"
 
 DRY_RUN=0

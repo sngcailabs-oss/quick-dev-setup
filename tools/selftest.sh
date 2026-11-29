@@ -152,7 +152,7 @@ check "bash -n on every entrypoint and library" "[ $syntax_ok -eq 1 ]"
 
 run --help;      check "--help exits 0"                    "[ $? -eq 0 ]"
 check "--help says --export writes the profile" "grep -qF -- '--export writes the requested profile' '$sandbox/out.txt'"
-run --version;   check "--version reports 1.0.0"           "grep -q '1\.0\.0' '$sandbox/out.txt'"
+run --version;   check "--version reports the VERSION constant" "ver=\$(sed -n 's/^VERSION=\"\(.*\)\"/\1/p' '$root/lib/common.sh'); grep -qF \"\$ver\" '$sandbox/out.txt'"
 run --selfcheck; check "--selfcheck passes"                "[ $? -eq 0 ]"
 
 if "$here/check-parity.sh" >/dev/null 2>&1; then ok "catalog parity with devsetup.ps1"; else bad "catalog parity with devsetup.ps1"; fi
