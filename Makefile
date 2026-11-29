@@ -2,7 +2,7 @@
 # you can also type. `make` on its own prints this list.
 
 SHELL := /bin/bash
-.PHONY: help test test-sh lint lint-actions parity audit dry-run catalog clean
+.PHONY: help test test-sh lint lint-actions parity schema installers installers-update release-check audit dry-run catalog clean
 
 help:
 	@echo "devsetup"
@@ -11,6 +11,9 @@ help:
 	@echo "  make lint         shellcheck (bash) or a parse check (Windows)"
 	@echo "  make lint-actions actionlint the GitHub workflows (if installed)"
 	@echo "  make parity       validate catalog.json"
+	@echo "  make schema       strict catalog fixtures (installer types, checks)"
+	@echo "  make installers   check docs/installers.md is current"
+	@echo "  make release-check the release workflow gates"
 	@echo "  make catalog      regenerate docs/catalog.md from catalog.json"
 	@echo "  make audit        read-only inventory of this machine"
 	@echo "  make dry-run      rehearse a standard install, change nothing"
@@ -28,7 +31,7 @@ test:
 lint:
 	$(PWSH) -NoProfile -ExecutionPolicy Bypass -Command "$$e=$$null; [void][System.Management.Automation.Language.Parser]::ParseFile('devsetup.ps1',[ref]$$null,[ref]$$e); if ($$e.Count) { $$e; exit 1 } else { 'parse ok' }"
 else
-test: lint lint-actions parity
+test: lint lint-actions parity schema installers release-check
 	./tools/selftest.sh
 lint:
 	for f in devsetup.sh quick-dev-setup.sh devsetup-macos.sh devsetup-linux.sh lib/*.sh tools/*.sh; do bash -n "$$f" || exit 1; done
@@ -40,6 +43,18 @@ lint-actions:
 
 parity:
 	./tools/check-parity.sh
+
+schema:
+	./tools/test-catalog-schema.sh
+
+installers:
+	python3 -B tools/audit-installers.py --check
+
+installers-update:
+	python3 -B tools/audit-installers.py
+
+release-check:
+	./tools/test-release-workflow.sh
 
 catalog:
 	./tools/gen-catalog.sh > docs/catalog.md
