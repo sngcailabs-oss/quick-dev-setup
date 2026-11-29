@@ -253,9 +253,11 @@ are append-only: adding phase 11 is fine, renumbering existing ones is not.
 
 Run `./devsetup.sh --selfcheck` and `./tools/check-parity.sh` afterwards. They
 validate `catalog.json`; neither one compares `devsetup.ps1` with the Bash
-scripts, so check the PowerShell side by hand. If the phase needs a platform-specific step,
-add a matching arm to `platform_post_install` in each `lib/platform-*.sh`
-rather than editing the shared engine.
+scripts, so check the PowerShell side by hand. The deliberate differences are
+listed in [docs/PLATFORMS.md](docs/PLATFORMS.md#known-differences-between-the-bash-and-powershell-implementations);
+update that table when you add or change one. If the phase needs a
+platform-specific step, add a matching arm to `platform_post_install` in each
+`lib/platform-*.sh` rather than editing the shared engine.
 
 ---
 

@@ -64,6 +64,10 @@ Never paste secrets, tokens or private repository URLs into an issue.
 - Recovering data; the tool never uninstalls or deletes user files, but it also does
   not back anything up.
 
+For a reviewed per-platform exit path, including the packages, profile block, Git
+settings and state directory a run can leave behind, see
+[docs/UNINSTALL.md](docs/UNINSTALL.md).
+
 ## Contributing a fix
 
 If you can fix it yourself, that is the fastest route: see

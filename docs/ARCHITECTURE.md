@@ -83,6 +83,8 @@ implementations read it.
   keys, tiers, install entries and version objects, plus an installer-type
   allow-list, per-type required fields and the check grammar. It does not compare
   the Bash and PowerShell implementations; that comparison is still a review step.
+  The intentional divergences are listed in
+  [PLATFORMS.md](PLATFORMS.md#known-differences-between-the-bash-and-powershell-implementations).
   `tools/test-catalog-schema.sh` exercises it with 15 fixtures, including inputs
   that must be rejected.
 - `tools/gen-catalog.sh` renders `docs/catalog.md` from the catalog. The file is
