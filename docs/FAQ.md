@@ -1,8 +1,9 @@
 # FAQ
 
 Short answers to the questions people ask before running Quick Dev Setup. The
-[README][readme] has the overview, the [setup guide][guide] has the detail, and
-[PLATFORMS.md][platforms] covers what runs where.
+[README][readme] has the overview, the [setup guide][guide] has the detail,
+[PLATFORMS.md][platforms] covers what runs where, and the
+[change manifest][changes] lists every file, service, privilege and revert step.
 
 ## Is it safe to run on a machine I already use?
 
@@ -40,6 +41,9 @@ backup, and sets your global Git name and email directly with
 items are selected. It sends no telemetry. See
 [what it guarantees][guarantees].
 
+The complete per-area contract, including privileges, network access, backups and
+revert steps, is [docs/CHANGES.md][changes]. Read it before the first real run.
+
 ## Which platforms are supported?
 
 macOS, Debian/Ubuntu Linux, WSL2 on Ubuntu, and Windows 10/11 with `winget`. The
@@ -64,6 +68,11 @@ list.
 There is no automatic uninstall. `--revert-plan` prints the removal commands the
 package manager owns, so you can review them before running anything. Tools you
 installed yourself are not attributed to Quick Dev Setup.
+
+It is guidance, not a transactional rollback. It does not remove the shell profile
+block, global Git settings, apt repositories, the SSH key, macOS `defaults` or the
+workspace. Those steps, and every other revert note, are in the
+[change manifest][changes].
 
 ## How do I move the same setup to another machine?
 
@@ -103,6 +112,7 @@ problem.
 [guide]: ../setup-guide.md
 [platforms]: PLATFORMS.md
 [guarantees]: ../README.md#what-it-guarantees
+[changes]: CHANGES.md
 [wsl]: PLATFORMS.md#wsl-manual-checklist
 [adding]: ARCHITECTURE.md#adding-a-capability
 [contributing]: ../CONTRIBUTING.md

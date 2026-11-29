@@ -38,6 +38,11 @@ Do not open a public issue for a security vulnerability or a conduct report.
 - The relevant part of `setup-<timestamp>-<pid>.log`.
 - Whether the same command works with `--dry-run`.
 
+**Redact before you paste.** Remove usernames, hostnames, local paths, private
+repository names, tokens and passwords from logs, screenshots and command output.
+SECURITY.md's ["Secrets in logs" row](SECURITY.md#mitigations-already-in-place)
+states what the log records and what it never reads.
+
 Never paste secrets, tokens or private repository URLs into an issue.
 
 ## Supported versions and platforms

@@ -125,6 +125,9 @@ Needs `winget` (App Installer, preinstalled on Windows 11 and updated Windows 10
 
 ### Before you trust it on a real machine
 
+Read **[docs/CHANGES.md](docs/CHANGES.md)** first: it is the complete pre-run
+contract for every file, service, setting, privilege, download and backup.
+
 Every script supports a full rehearsal:
 
 ```sh
@@ -233,6 +236,10 @@ The run ends with a progress table, a health summary, any failures with retry in
 ---
 
 ## What it touches, and what it never touches
+
+The complete per-area contract, with privileges, network access, backups and revert
+steps, is **[docs/CHANGES.md](docs/CHANGES.md)**. The summary below is the short
+version.
 
 **Creates**
 
@@ -723,6 +730,11 @@ The plan is read-only. It asks the package manager (`brew list`, `apt`, `snap`,
 `npm ls -g`) whether a package is really installed, so a tool that merely exists
 on the machine — Apple's `/usr/bin/jq`, for example — is not listed. Script
 installers and GUI apps are left for you to remove deliberately.
+
+It is guidance, not a transactional rollback. It does not remove the shell profile
+block, global Git settings, apt repositories, the SSH key, macOS `defaults` or the
+workspace. Those manual steps, and the full revert notes, are in
+[docs/CHANGES.md](docs/CHANGES.md#reverting-is-guidance-not-a-rollback).
 
 On Windows the same plan is printed, with `winget uninstall` commands:
 

@@ -11,6 +11,10 @@ One interactive script for macOS, Linux, WSL and Windows. Pick how much you want
 untick anything you don't, and rerun it whenever you need the rest. It never
 uninstalls anything and it never edits your shell profile outside a marked block.
 
+**Before the first real run, read [docs/CHANGES.md](docs/CHANGES.md).** It is the
+single pre-run contract: every file, service, setting, privilege, download and
+backup a run can touch, with what `--revert-plan` does and does not undo.
+
 ```
   Phase 2 of 11 · Git and GitHub
   Clone a repo, commit as yourself, push to GitHub with no password.
@@ -225,6 +229,15 @@ taken for them.
 - overwrites an existing SSH key
 - persists anything during a dry run, including `--reset`
 - sends telemetry anywhere
+
+The per-area contract, including privileges, network access and backups, is in
+**[docs/CHANGES.md](docs/CHANGES.md)**.
+
+`--revert-plan` prints package-manager removal commands. It is guidance, not a
+transactional rollback: it does not remove the shell profile block, global Git
+settings, apt repositories, the SSH key, macOS `defaults` or the workspace. The full
+revert notes are in
+[docs/CHANGES.md](docs/CHANGES.md#reverting-is-guidance-not-a-rollback).
 
 **Never run it with `sudo`.** It refuses. It elevates only where a package manager
 requires it.
