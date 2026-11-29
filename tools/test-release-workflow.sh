@@ -138,6 +138,12 @@ if [ -s "$sigstep" ]; then
     '^[[:space:]]*exit 1[[:space:]]*$' "$sigstep"
   contains "signature step: bypass warns loudly" \
     '::warning::tag $TAG is unsigned and RELEASE_ALLOW_UNSIGNED_TAG=true' "$sigstep"
+  contains "signature step: ssh allowed signers come from a repository variable" \
+    'ALLOWED_SIGNERS' "$sigstep"
+  contains "signature step: ssh verification is configured" \
+    'gpg.ssh.allowedSignersFile' "$sigstep"
+  contains "signature step: ssh key format is selected" \
+    'gpg.format ssh' "$sigstep"
   if grep -qE '^[[:space:]]*exit 0[[:space:]]*$' "$sigstep"; then
     fail "signature step: has an unconditional exit 0 path"
   else

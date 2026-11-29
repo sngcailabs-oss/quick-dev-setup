@@ -77,13 +77,24 @@ jobs:
           TAG: ${{ steps.tag.outputs.name }}
           ALLOW_UNSIGNED: ${{ vars.RELEASE_ALLOW_UNSIGNED_TAG }}
           GPG_PUBLIC_KEY: ${{ vars.RELEASE_GPG_PUBLIC_KEY }}
+          ALLOWED_SIGNERS: ${{ vars.RELEASE_ALLOWED_SIGNERS }}
         run: |
-          # Repository variable RELEASE_GPG_PUBLIC_KEY (armored public key) lets
-          # the runner verify a maintainer's signature. It is public material.
+          # Two ways to verify a signature, both public material:
+          # - RELEASE_GPG_PUBLIC_KEY: armored GPG public key, imported here.
+          # - RELEASE_ALLOWED_SIGNERS: an ssh allowed_signers line (or lines);
+          #   the maintainer signs with `git tag -s` after `gpg.format ssh`.
+          # Set one of them, not both: ssh format makes git ignore GPG keys.
           if [ -n "${GPG_PUBLIC_KEY:-}" ]; then
             GNUPGHOME="$(mktemp -d)"
             export GNUPGHOME
             printf '%s\n' "$GPG_PUBLIC_KEY" | gpg --batch --quiet --import
+          fi
+          if [ -n "${ALLOWED_SIGNERS:-}" ]; then
+            signers="$RUNNER_TEMP/allowed_signers"
+            printf '%s\n' "$ALLOWED_SIGNERS" > "$signers"
+            git config gpg.format ssh
+            git config gpg.ssh.allowedSignersFile "$signers"
+            echo "verifying ssh signatures against RELEASE_ALLOWED_SIGNERS"
           fi
 
           if git verify-tag "$TAG" >/dev/null 2>&1; then

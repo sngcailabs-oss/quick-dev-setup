@@ -363,10 +363,31 @@ is incompatible with MIT, and we will not merge copied code without attribution.
 
 ### Verifying the tag signature
 
-Sign release tags with `git tag -s`. Set the repository variable
-`RELEASE_GPG_PUBLIC_KEY` to the ASCII-armored public key that signs them so the
-runner can verify it; the public key is not secret and the private key never goes
-to CI.
+Sign release tags with `git tag -s`. The runner accepts either kind of signature;
+set one of these repository variables, never both (choosing SSH format makes git
+ignore GPG keys):
+
+- `RELEASE_GPG_PUBLIC_KEY`: the ASCII-armored GPG public key used for signing.
+- `RELEASE_ALLOWED_SIGNERS`: an `ssh-keygen -Y sign` allowed-signers line, for a
+  maintainer who signs with their SSH key.
+
+For SSH signing locally:
+
+```sh
+git config gpg.format ssh
+git config user.signingkey ~/.ssh/id_ed25519.pub
+git tag -s v1.0.2 -m "v1.0.2"
+```
+
+`RELEASE_ALLOWED_SIGNERS` holds lines in the allowed-signers format, one per
+signing key. The principal must match the tagger email:
+
+```
+<your-github-email> ssh-ed25519 AAAA... your-key-comment
+```
+
+Both variables are public material; the private key never goes to CI.
+See [git's SSH signature documentation](https://git-scm.com/docs/gitformat-signature#_ssh_signature).
 
 ### Unsigned-tag exception
 
