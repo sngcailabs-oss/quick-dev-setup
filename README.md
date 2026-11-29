@@ -238,6 +238,8 @@ transactional rollback: it does not remove the shell profile block, global Git
 settings, apt repositories, the SSH key, macOS `defaults` or the workspace. The full
 revert notes are in
 [docs/CHANGES.md](docs/CHANGES.md#reverting-is-guidance-not-a-rollback).
+For the step-by-step exit path, including the per-platform package removal
+commands, see **[docs/UNINSTALL.md](docs/UNINSTALL.md)**.
 
 **Never run it with `sudo`.** It refuses. It elevates only where a package manager
 requires it.

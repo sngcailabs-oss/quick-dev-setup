@@ -56,6 +56,9 @@ Several changes are not in the plan at all, so they must be reverted by hand:
 The plan also asks the package manager whether a package is really installed, so a
 tool you installed yourself is not attributed to devsetup.
 
+The full step-by-step exit guide, with per-platform package removal commands and
+the state directory notes, is [UNINSTALL.md](UNINSTALL.md).
+
 ## Package managers make their own changes
 
 devsetup calls the native manager (`brew install`, `apt-get install -y`,

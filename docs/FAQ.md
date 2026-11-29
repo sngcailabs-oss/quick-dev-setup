@@ -72,7 +72,8 @@ installed yourself are not attributed to Quick Dev Setup.
 It is guidance, not a transactional rollback. It does not remove the shell profile
 block, global Git settings, apt repositories, the SSH key, macOS `defaults` or the
 workspace. Those steps, and every other revert note, are in the
-[change manifest][changes].
+[change manifest][changes]. The step-by-step exit guide is
+[UNINSTALL.md][uninstall].
 
 ## How do I move the same setup to another machine?
 
@@ -113,6 +114,7 @@ problem.
 [platforms]: PLATFORMS.md
 [guarantees]: ../README.md#what-it-guarantees
 [changes]: CHANGES.md
+[uninstall]: UNINSTALL.md
 [wsl]: PLATFORMS.md#wsl-manual-checklist
 [adding]: ARCHITECTURE.md#adding-a-capability
 [contributing]: ../CONTRIBUTING.md

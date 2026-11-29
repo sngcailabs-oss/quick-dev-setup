@@ -13,6 +13,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   a `git tag -s` signature made with an SSH key, so a maintainer without a GPG
   key no longer needs the unsigned-tag exception. GPG signing through
   `RELEASE_GPG_PUBLIC_KEY` still works.
+- `docs/UNINSTALL.md`, a step-by-step exit guide: what `--revert-plan` prints,
+  what it cannot undo, and the manual package, profile, Git, state and data-stack
+  steps for macOS, Debian/Ubuntu, WSL and Windows.
+- `docs/PLATFORMS.md` now has a known-differences table for the Bash and PowerShell
+  implementations: flags, package backends, GUI detection, profile, state,
+  elevation, safety refusals, manual-only items and revert commands.
 
 ## [1.0.1] - 2026-11-29
 

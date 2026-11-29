@@ -755,7 +755,9 @@ installers and GUI apps are left for you to remove deliberately.
 It is guidance, not a transactional rollback. It does not remove the shell profile
 block, global Git settings, apt repositories, the SSH key, macOS `defaults` or the
 workspace. Those manual steps, and the full revert notes, are in
-[docs/CHANGES.md](docs/CHANGES.md#reverting-is-guidance-not-a-rollback).
+[docs/CHANGES.md](docs/CHANGES.md#reverting-is-guidance-not-a-rollback). The
+step-by-step guide, including per-platform package removal commands, is
+[docs/UNINSTALL.md](docs/UNINSTALL.md).
 
 On Windows the same plan is printed, with `winget uninstall` commands:
 

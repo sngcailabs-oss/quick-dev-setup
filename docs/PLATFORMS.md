@@ -44,6 +44,33 @@ scripts are blocked for the session, run
 separate implementation from the Bash scripts; it reads the same catalog and uses
 the same phase, state and profile formats.
 
+## Known differences between the Bash and PowerShell implementations
+
+The two entrypoints read the same `catalog.json`, use the same phase numbers,
+state keys and profile format. They are still separate implementations, and the
+differences below are deliberate. The [README commands table][commands] shows
+the same flags side by side.
+
+| Area | Bash (macOS/Linux/WSL) | PowerShell (Windows) | Why |
+|---|---|---|---|
+| Catalog contract | Reads `catalog.json`; phases 0-11, capability keys, tiers, presets, state keys and the exported profile format are shared | Same | The data contract is common. `tools/check-parity.sh` validates the catalog, not the two implementations |
+| Flags | `--dry-run`, `--audit`, `--revert-plan`, `-y`/`--yes`, `--items`, `--phase` | `-DryRun`, `-Audit`, `-RevertPlan`, `-Yes`, `-Items`, `-Phase` | Bash parses long options. PowerShell uses parameter binding, so switches are single-dash and capitalised. |
+| Flags with no twin | `--selfcheck` validates the catalog; `--version` prints the version | No `-SelfCheck` or `-Version` switch. `-Help` prints the version in its header, and CI runs `tools/selftest.ps1` | PowerShell reads the catalog natively, so the Bash self-check is not mirrored. The cross-platform catalog check is `tools/check-parity.sh` |
+| Pin and extra syntax | Repeat the flag: `--pin a=1 --pin b=2`, `--extra a=1 --extra b=2` | `[string[]]` parameters: repeat the switch or comma-separate values, `-Pin a=1,b=2` | PowerShell argument binding splits arrays differently. Both forms end in the same state keys |
+| Entry point | `./quick-dev-setup.sh`, with `devsetup-macos.sh` and `devsetup-linux.sh` selecting the platform layer | `.\devsetup.ps1` | The platform layers differ, but the catalog, phases, state keys and profile format are shared. |
+| Package backends | `brew`, `cask`, `brew-tap`, `apt`, `snap`, `snap-classic`, `chrome`, `script`, `script-tag`, `git-clone`, `npm-g`, `uv-py`, `fnm-node`, `ollama-model`, `manual`, `action` | `winget`, `builtin`, `npm-g`, `uv-tool`, `uv-py`, `fnm-node`, `ollama-model`, `manual`, `action` | Windows has no Homebrew, `apt` or `snap`. `uv tool` is used for two Windows tools where the Bash side uses another backend, and `tree.com` ships with Windows, so `shell.tree` is `builtin`. |
+| First-run dependency | Installs `jq` through `brew`, `apt` or `snap` when missing, then falls back to `python3` if the install cannot complete | Installs `jq` through `winget` even though PowerShell reads the catalog natively, so the same machine is ready for the Bash entrypoints | `jq` is the shared catalog reader. One install keeps both entrypoints working |
+| Phase 0 | macOS installs Xcode Command Line Tools, Rosetta 2 and Homebrew when missing. Linux checks `apt`, `snap` and `sudo` | Checks `winget` and installs Git through winget when missing | Each preflight verifies the package backend the platform layer will use |
+| GUI app detection | `check` accepts `app:/Applications/...` and Linux paths such as `/snap/bin/...` and `/usr/bin/...` | `check_windows` accepts `any:cmd:...` or `app:C:\...`, including `%LOCALAPPDATA%` paths and wildcards for JetBrains installs | A GUI app often adds no command to `PATH`, and each platform stores apps in a different place. |
+| Shell profile | `~/.zshrc` for zsh, `~/.bash_profile` for bash on macOS, `~/.bashrc` for bash on Linux | `$PROFILE.CurrentUserAllHosts` | The managed block goes in the file each shell actually reads at startup. |
+| Profile contents | Homebrew `shellenv`, Go path, fnm, jenv, pyenv on Linux, zsh plugins, starship, fzf, zoxide, direnv and POSIX aliases | fnm, starship, zoxide, direnv, PowerShell aliases and the `c`/`datastack` functions | Each block initialises the shells and tools that exist on that platform. Both use the same markers and timestamped backup |
+| State location | `~/.local/state/devsetup`, honouring `XDG_STATE_HOME` and `DEVSETUP_STATE_DIR`. Holds `state`, `profile.tsv` and logs | `%LOCALAPPDATA%\devsetup`, honouring `DEVSETUP_STATE_DIR`. Also writes `%USERPROFILE%\.devsetup\profile-applied` | Each platform has its own per-user state convention. |
+| Update mode | `--update` covers brew, cask, brew-tap, apt, snap, Chrome, script and script-tag installers, npm globals, uv Python, fnm Node and Ollama models | `-Update` covers winget, npm globals, uv tools, uv Python, fnm Node and Ollama models. Script installers do not exist on Windows | The set follows the installer types each implementation actually has |
+| Elevation | Refuses `id -u` 0. Runs each privileged command through `sudo`, keeps no ticket alive, and drops the ticket before a vendor installer | No root check and no self-elevation. `winget` runs at the caller's privilege and some packages raise a UAC prompt | Windows elevation is per-process UAC, not `sudo`. |
+| Safety refusals | Refuses root, `confirm` fails closed when stdin is not a terminal and `--yes` was not passed, and an unknown `--items` key exits before any phase | Exits when stdin is redirected and `-Yes` was not passed. Phase 0 exits 3 when `winget` is missing or Git cannot be installed. Under `-Yes` it refuses to guess between multiple `winget` search matches. An invalid `-Items` key or pin exits 1 | Unattended installs must fail closed, and a package search can be ambiguous. |
+| Manual-only items | `lang.pyenv` is a `git-clone` on Linux, `lang.jcode` is manual on Linux, and `app.ulauncher` is a manual `.deb` on Linux | `lang.pyenv` is manual pyenv-win, and `lang.jcode` is manual | No safe unattended installer exists for those items on that platform. |
+| Revert commands | `brew uninstall --formula/--cask`, `sudo apt-get remove -y`, `sudo snap remove`, `npm uninstall -g`, `uv python uninstall`, `fnm uninstall`, `ollama rm` | `winget uninstall --id ... --exact`, `npm uninstall -g`, `uv tool uninstall`, `uv python uninstall`, `fnm uninstall`, `ollama rm` | The plan prints the native removal command for each platform. Neither plan uninstalls anything. |
+
 ## WSL manual checklist
 
 WSL is supported but is **not** part of CI. Work through this list on the WSL
@@ -87,7 +114,9 @@ Platform-specific limits:
 - Package IDs and installer URLs change upstream. CI catches drift in the
   self-tests, but a real package-manager install is still the final check after a
   catalog change.
-- `--revert-plan` prints removal commands; it does not uninstall anything.
+- `--revert-plan` prints removal commands; it does not uninstall anything. The
+  manual exit path is [UNINSTALL.md](UNINSTALL.md).
 
 [guide]: ../setup-guide.md
 [guarantees]: ../README.md#what-it-guarantees
+[commands]: ../README.md#commands
