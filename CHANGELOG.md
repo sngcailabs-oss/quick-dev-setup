@@ -7,7 +7,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-No changes yet.
+### Added
+
+- SSH-signed release tags: set `RELEASE_ALLOWED_SIGNERS` and the workflow verifies
+  a `git tag -s` signature made with an SSH key, so a maintainer without a GPG
+  key no longer needs the unsigned-tag exception. GPG signing through
+  `RELEASE_GPG_PUBLIC_KEY` still works.
 
 ## [1.0.1] - 2026-11-29
 
@@ -256,15 +261,20 @@ These were found by review and by the test harnesses:
 
 ### Verified
 
-- `tools/selftest.sh` on macOS 27 arm64: 134 passed, 0 failed, 6 skipped.
+- `tools/selftest.sh` on macOS 27 arm64: 172 passed, 0 failed, 7 skipped. The
+  one extra skip is the Linux-only apt end-to-end case.
 - `tools/check-parity.sh`: `catalog.json` is valid, with 88 capabilities across 11
-  phases. It checks the catalog schema only. It does not compare the Bash and
-  PowerShell implementations.
-- CI run [46199999303](https://github.com/sngcailabs-oss/quick-dev-setup/actions/runs/46199999303)
-  is green on Ubuntu, macOS and Windows for the launch changes. That includes
-  both self-test harnesses (PowerShell 7 and Windows PowerShell 5.1), the `apt`,
-  Homebrew and `winget` install/revert jobs, `shellcheck` and `actionlint`,
-  PSScriptAnalyzer, and the docs link check.
+  phases, 0 warnings. It checks the catalog schema, installer types, required
+  fields and check grammar. It does not compare the Bash and PowerShell
+  implementations.
+- CI run [46297107902](https://github.com/sngcailabs-oss/quick-dev-setup/actions/runs/46297107902)
+  is green on all ten jobs for the release commit `07df9c3`, the commit tag
+  `v1.0.1` points to. That includes both self-test harnesses (PowerShell 7 and
+  Windows PowerShell 5.1), the `apt`, Homebrew and `winget` install/revert jobs,
+  `shellcheck` and `actionlint`, PSScriptAnalyzer, and the docs link check.
+- The published release assets were checked locally: the `.sha256` matches the
+  archive, the archive contains `VERSION="1.0.1"`, and
+  `gh attestation verify quick-dev-setup-v1.0.1.tar.gz` exits 0.
 - WSL is covered by a manual checklist, not by CI.
 
 ### Security
