@@ -495,8 +495,9 @@ else
           "grep -qE '(brew install|apt-get install -y) ripgrep' '$sandbox/items.txt'"
 fi
 check "--items excludes other phase-1 tools" "! grep -qE '(brew install|apt-get install -y) starship' '$sandbox/items.txt'"
-"$script" --dry-run --yes --items no.such.capability >/dev/null 2>&1
+"$script" --dry-run --yes --items no.such.capability >"$sandbox/bad-item.txt" 2>&1
 check "--items rejects an unknown capability" "[ $? -eq 1 ]"
+check "--items unknown capability message names the key" "grep -q 'no.such.capability' '$sandbox/bad-item.txt'"
 
 # Latest runtimes are resolved at install time, never hardcoded in the plan.
 reset_state
