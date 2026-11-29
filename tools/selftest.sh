@@ -190,16 +190,17 @@ if git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
 
     fresh="$sandbox/fresh"
     mkdir -p "$fresh"
+    fresh_ver="$(sed -n 's/^VERSION="\(.*\)"/\1/p' "$root/lib/common.sh")"
     if git -C "$root" checkout-index -a --prefix="$fresh/" >/dev/null 2>&1; then
         ( cd "$fresh" && ./devsetup.sh --version >"$sandbox/fresh-out.txt" 2>&1 )
         fresh_rc=$?
         check "fresh checkout runs ./devsetup.sh --version" \
-              "[ $fresh_rc -eq 0 ] && grep -q '1\.0\.0' '$sandbox/fresh-out.txt'"
+              "[ $fresh_rc -eq 0 ] && grep -qF '$fresh_ver' '$sandbox/fresh-out.txt'"
         if [[ -f "$fresh/quick-dev-setup.sh" ]]; then
             ( cd "$fresh" && ./quick-dev-setup.sh --version >"$sandbox/fresh-wrapper.txt" 2>&1 )
             wrapper_rc=$?
             check "fresh checkout runs ./quick-dev-setup.sh --version" \
-                  "[ $wrapper_rc -eq 0 ] && grep -q '1\.0\.0' '$sandbox/fresh-wrapper.txt'"
+                  "[ $wrapper_rc -eq 0 ] && grep -qF '$fresh_ver' '$sandbox/fresh-wrapper.txt'"
         else
             skp "fresh checkout wrapper (quick-dev-setup.sh is not tracked yet)"
         fi
