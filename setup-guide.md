@@ -1083,6 +1083,9 @@ Everything from the old script that was worth keeping — the data stack, delta 
 | `tools/selftest.sh`, `tools/selftest.ps1` | the test harnesses |
 | `tools/check-parity.sh` | catalog.json schema check |
 | [docs/catalog.md](docs/catalog.md) | every capability and the package each OS uses |
+| [docs/installers.md](docs/installers.md) | every installer, its type and its SECURITY.md disposition |
 | `tools/gen-catalog.sh` | regenerates the catalog reference |
+| `tools/audit-installers.py` | regenerates the installer inventory and checks it is current |
+| `tools/test-release-workflow.sh`, `tools/test-catalog-schema.sh` | release-gate and catalog-fixture checks |
 
 Released under the [MIT licence](LICENSE).

@@ -281,7 +281,9 @@ GUI, and Rectangle/AltTab/mas/SwiftLint/xcbeautify only where they make sense.
 
 The full matrix — every capability, its tier, and the macOS/Linux/Windows
 package — is in **[docs/catalog.md](docs/catalog.md)**. It is generated from
-`catalog.json`, so it cannot drift.
+`catalog.json`, so it cannot drift. **[docs/installers.md](docs/installers.md)**
+lists every installer, its type and where it comes from, with the SECURITY.md row
+that documents it; `make installers` checks it is current.
 
 `--self-update` refreshes the `latest`/`stable`/`lts` values in `catalog.json`
 from upstream release feeds, without touching installed tools.

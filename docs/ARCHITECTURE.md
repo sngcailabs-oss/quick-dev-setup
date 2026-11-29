@@ -23,11 +23,16 @@ quick-dev-setup/
 │   ├── FAQ.md              common questions
 │   ├── PLATFORMS.md        support matrix and WSL checklist
 │   ├── catalog.md          per-OS capability reference (generated)
+│   ├── installers.md       installer inventory and security dispositions (generated)
+│   ├── CHANGES.md          what a run changes on your machine
 │   └── demo.cast           terminal recording used by the README
 ├── tools/
 │   ├── selftest.sh         test harness for macOS and Linux
 │   ├── selftest.ps1        test harness for Windows
 │   ├── check-parity.sh     validates catalog.json
+│   ├── test-catalog-schema.sh  catalog validator fixtures
+│   ├── test-release-workflow.sh release workflow gates
+│   ├── audit-installers.py generates and checks docs/installers.md
 │   └── gen-catalog.sh      regenerates docs/catalog.md
 ├── setup-guide.md          the detailed guide
 ├── CHANGELOG.md            release notes
@@ -75,10 +80,15 @@ sizes, version pins and the per-OS installers. Both the Bash and PowerShell
 implementations read it.
 
 - `tools/check-parity.sh` validates `catalog.json`: the schema, unique capability
-  keys, tiers, install entries and version objects. It does not compare the Bash
-  and PowerShell implementations; that comparison is still a review step.
+  keys, tiers, install entries and version objects, plus an installer-type
+  allow-list, per-type required fields and the check grammar. It does not compare
+  the Bash and PowerShell implementations; that comparison is still a review step.
+  `tools/test-catalog-schema.sh` exercises it with 15 fixtures, including inputs
+  that must be rejected.
 - `tools/gen-catalog.sh` renders `docs/catalog.md` from the catalog. The file is
   generated, never hand-edited; CI fails if it is stale.
+- `tools/audit-installers.py` renders `docs/installers.md` from the catalog and
+  fails if any installer lacks a SECURITY.md disposition.
 - `--self-update` refreshes the `latest` / `stable` / `lts` values from upstream
   release feeds without touching installed tools. They are the fallback for
   Python and Node.js, which resolve the newest release at install time.

@@ -78,8 +78,12 @@ There is no build step. Edit, run, repeat.
 Everything runs in a throwaway home directory and installs nothing.
 
 ```sh
+make test                  # every gate below, then the self-test
 ./tools/selftest.sh        # macOS and Linux
-./tools/check-parity.sh    # validates catalog.json (schema and keys)
+./tools/check-parity.sh    # validates catalog.json (schema, types, check grammar)
+./tools/test-catalog-schema.sh      # catalog validator fixtures
+./tools/test-release-workflow.sh    # release workflow gates
+python3 -B tools/audit-installers.py --check   # docs/installers.md is current
 ```
 
 ```powershell
