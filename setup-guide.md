@@ -357,7 +357,18 @@ trustworthy version to compare.
 
 Sizes are approximate download sizes. `req` means always included.
 
+Each phase includes a copy-pasteable rehearsal command for macOS/Linux.
+Remove `--dry-run --yes` to run that phase interactively. On Windows use
+`.\devsetup.ps1 -DryRun -Yes -Phase N` (replace `N` with the phase number;
+use `-Preset ai` or `-Preset full` where shown). Phase 0 runs first if it
+has not already completed. The selected preset still controls which tools
+are included; see [Presets](#presets).
+
 ### Phase 0 — Ready to install
+
+```sh
+./devsetup.sh --dry-run --yes --phase 0
+```
 
 macOS: Xcode Command Line Tools (~1.5 GB), Rosetta 2 on Apple Silicon (~500 MB), Homebrew.
 Linux: apt, sudo check, third-party repositories (GitHub CLI, Kubernetes, HashiCorp, eza, Azure CLI).
@@ -368,6 +379,10 @@ There is no selection here. Without this, nothing else can install.
 > The macOS Command Line Tools installer is a GUI dialog. The script launches it, polls until it completes, and only then continues — no "please re-run the script" dance.
 
 ### Phase 1 — Comfortable terminal (~60 MB)
+
+```sh
+./devsetup.sh --dry-run --yes --phase 1
+```
 
 | Tool | Size | Tier | What it gives you |
 |---|---|---|---|
@@ -394,6 +409,10 @@ Not on Windows: `htop`, `tmux`, `wget` (use `curl.exe`), and the three zsh plugi
 
 ### Phase 2 — Git and GitHub (~100 MB)
 
+```sh
+./devsetup.sh --dry-run --yes --phase 2
+```
+
 | Tool | Size | Tier | Note |
 |---|---|---|---|
 | Git | 40 MB | req | newer than the copy Apple ships |
@@ -408,6 +427,10 @@ Not on Windows: `htop`, `tmux`, `wget` (use `curl.exe`), and the three zsh plugi
 Identity and the SSH key live here, not at the end, so you can clone on day one.
 
 ### Phase 3 — Languages (~2 GB)
+
+```sh
+./devsetup.sh --dry-run --yes --phase 3
+```
 
 | Tool | Size | Tier | Note |
 |---|---|---|---|
@@ -473,6 +496,10 @@ manager.
 
 ### Phase 4 — Node.js and AI agents (~175 MB)
 
+```sh
+./devsetup.sh --dry-run --yes --phase 4
+```
+
 | Tool | Size | Tier | Install path |
 |---|---|---|---|
 | pnpm | 10 MB | 1 | package manager |
@@ -487,6 +514,10 @@ manager.
 `jcode` is the one tool with no package entry on Linux or Windows, so the script prints the install instruction and asks you to confirm rather than guessing a download URL. `--verify` re-checks it on the next run.
 
 ### Phase 5 — Containers, Kubernetes and cloud (~2.7 GB)
+
+```sh
+./devsetup.sh --dry-run --yes --phase 5
+```
 
 | Tool | Size | Tier | Note |
 |---|---|---|---|
@@ -508,6 +539,10 @@ of either.
 
 ### Phase 6 — Databases and local HTTPS (~180 MB)
 
+```sh
+./devsetup.sh --dry-run --yes --phase 6
+```
+
 | Tool | Size | Tier | Note |
 |---|---|---|---|
 | PostgreSQL client | 5 MB | 2 | `psql` |
@@ -518,6 +553,10 @@ of either.
 | TablePlus | 150 MB | 2 | database GUI (macOS/Windows) |
 
 ### Phase 7 — Editors and apps (~3 GB)
+
+```sh
+./devsetup.sh --dry-run --yes --phase 7
+```
 
 | App | Size | Tier | Note |
 |---|---|---|---|
@@ -547,6 +586,10 @@ PowerToys or Windows Terminal in their place.
 
 ### Phase 8 — Local AI models (~7.5 GB, preset `ai` only)
 
+```sh
+./devsetup.sh --dry-run --yes --phase 8 --preset ai
+```
+
 | Item | Size |
 |---|---|
 | Ollama | 500 MB |
@@ -555,6 +598,10 @@ PowerToys or Windows Terminal in their place.
 | nomic-embed-text | 274 MB |
 
 ### Phase 9 — Workspace and shell profile
+
+```sh
+./devsetup.sh --dry-run --yes --phase 9
+```
 
 | Item | Tier | What it does |
 |---|---|---|
@@ -568,6 +615,10 @@ so they are not reachable from the network, all with health checks and named vol
 
 ### Phase 10 — Finishing touches
 
+```sh
+./devsetup.sh --dry-run --yes --phase 10
+```
+
 | Item | Tier | What it does |
 |---|---|---|
 | Trust the local CA | 2 | `mkcert -install` |
@@ -575,6 +626,10 @@ so they are not reachable from the network, all with health checks and named vol
 | Cleanup | 3 | clears package caches and old temp files |
 
 ### Phase 11 — Custom tools
+
+```sh
+./devsetup.sh --dry-run --yes --phase 11 --preset full
+```
 
 Empty until you add something with `--add`/`-Add`. New items land here by
 default, with tier `3` and `multiple_versions: false`.
