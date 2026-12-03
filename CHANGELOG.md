@@ -20,6 +20,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   implementations: flags, package backends, GUI detection, profile, state,
   elevation, safety refusals, manual-only items and revert commands.
 
+### Fixed
+
+- `--audit` reported Google Chrome, VS Code and IntelliJ as missing on macOS even
+  when they were installed, because the Bash `check_any_path()` split a check
+  expression on whitespace as well as on `|`, shredding any path containing a
+  space (`/Applications/Google Chrome.app`). The install step uses the same check,
+  so a re-run also planned a reinstall of those apps. `check_any_cmd()` carried the
+  same bug and is fixed with it; the PowerShell implementation already split
+  correctly, so Windows was unaffected.
+
 ## [1.0.1] - 2026-11-29
 
 First public release. This is the cross-platform rewrite under the Quick Dev Setup
