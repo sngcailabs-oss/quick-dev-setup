@@ -348,7 +348,7 @@ prove who pushed the tag.
 
 ## Maintainers and contact
 
-Maintained by the SNGCA Labs OSS maintainers; see [MAINTAINERS.md](MAINTAINERS.md)
+Maintained by the SNGC AI Labs OSS maintainers; see [MAINTAINERS.md](MAINTAINERS.md)
 and [GOVERNANCE.md](GOVERNANCE.md). Use GitHub issues for bugs and feature
 requests, and [SUPPORT.md](SUPPORT.md) for where to ask. For security reports,
 use GitHub's private vulnerability reporting (Security → Report a vulnerability)
