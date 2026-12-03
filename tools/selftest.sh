@@ -591,6 +591,33 @@ ROOT="$root" bash "$pytest" >"$sandbox/python-check.txt" 2>&1
 check "a download-available Python does not count as installed" \
       "grep -qx missing '$sandbox/python-check.txt'"
 
+# A check expression separates alternatives with "|", and the alternatives can
+# contain spaces ("/Applications/Google Chrome.app"). Splitting on whitespace
+# as well would shred the path, so the check would report installed software as
+# missing forever and a re-run would reinstall it.
+apptest="$sandbox/app-check.sh"
+cat > "$apptest" <<'EOS'
+set -uo pipefail
+DEVSETUP_SOURCE_ONLY=1
+export DEVSETUP_SOURCE_ONLY
+. "$ROOT/lib/common.sh"
+load_catalog_data >/dev/null
+mkdir -p "$APPS/My Great App.app"
+if check_item "app:$APPS/My Great App.app|/nonexistent/nope" 'brew' '' 'app.fixture'
+then echo spaced-found; else echo spaced-missed; fi
+if check_item "app:/nonexistent/nope|/also/nope" 'brew' '' 'app.fixture'
+then echo absent-wrong; else echo absent-right; fi
+if check_item "app:|$APPS/My Great App.app" 'brew' '' 'app.fixture'
+then echo empty-alt-found; else echo empty-alt-missed; fi
+EOS
+APPS="$sandbox/apps" ROOT="$root" bash "$apptest" >"$sandbox/app-check.txt" 2>&1
+check "a check path containing a space is found" \
+      "grep -qx spaced-found '$sandbox/app-check.txt'"
+check "a check that matches nothing still reports missing" \
+      "grep -qx absent-right '$sandbox/app-check.txt'"
+check "an empty alternative does not break the split" \
+      "grep -qx empty-alt-found '$sandbox/app-check.txt'"
+
 # Pins override the catalog default for exactly one capability.
 "$script" --dry-run --yes --pin lang.python=3.12 --items lang.python >"$sandbox/pin.txt" 2>&1
 check "python pin installs the pinned version" "grep -q 'uv python install --default 3.12' '$sandbox/pin.txt'"

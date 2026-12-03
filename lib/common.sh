@@ -1004,9 +1004,15 @@ run_sudo() {
     fi
 }
 
+# A check expression lists alternatives separated by "|". Split on that
+# separator only: a path may legitimately contain a space
+# ("/Applications/Google Chrome.app"), so splitting on whitespace would cut the
+# path in half and the check could never pass.
 check_any_cmd() {
     local c
-    for c in ${1//|/ }; do
+    local IFS='|'
+    for c in $1; do
+        [[ -z "$c" ]] && continue
         if has_cmd "$c"; then return 0; fi
     done
     return 1
@@ -1026,7 +1032,9 @@ app_path() {
 
 check_any_path() {
     local p
-    for p in ${1//|/ }; do
+    local IFS='|'
+    for p in $1; do
+        [[ -z "$p" ]] && continue
         if [[ -e "$(app_path "$(expand_tilde "$p")")" ]]; then return 0; fi
     done
     return 1
