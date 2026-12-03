@@ -10,7 +10,7 @@ direction is set by the maintainers, described in [GOVERNANCE.md](GOVERNANCE.md)
 | Role | Who |
 |---|---|
 | Project lead | Pravin Asati |
-| Maintainers | SNGCA Labs OSS maintainers — current membership is listed at [github.com/orgs/sngcailabs-oss/people](https://github.com/orgs/sngcailabs-oss/people) |
+| Maintainers | SNGC AI Labs OSS maintainers — current membership is listed at [github.com/orgs/sngcailabs-oss/people](https://github.com/orgs/sngcailabs-oss/people) |
 
 Everyone with merge access on
 [sngcailabs-oss/quick-dev-setup](https://github.com/sngcailabs-oss/quick-dev-setup)
