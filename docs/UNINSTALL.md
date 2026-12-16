@@ -586,15 +586,15 @@ Nothing in the state directory is required for the tools to work.
 
 Claims above are traced to code and to the change manifest:
 
-- `lib/common.sh:102-125` state, log and profile paths, and the read-only guard.
-- `lib/common.sh:1603-1655` managed block, markers and timestamped backup.
-- `lib/common.sh:1783-1858` `--revert-plan`, attribution rules and output.
-- `lib/platform-macos.sh:473-504` macOS revert commands and omitted types.
-- `lib/platform-linux.sh:307-336` the five apt repositories and keyring paths.
-- `lib/platform-linux.sh:491-523` Linux revert commands.
-- `devsetup.ps1:83-90` Windows state, profile and log paths.
-- `devsetup.ps1:1053-1135` PowerShell profile block, backup and marker.
-- `devsetup.ps1:1292-1432` Windows revert plan, attribution and `winget` checks.
+- `lib/common.sh:117-140` state, log and profile paths, and the read-only guard.
+- `lib/common.sh:1618-1670` managed block, markers and timestamped backup.
+- `lib/common.sh:1798-1873` `--revert-plan`, attribution rules and output.
+- `lib/platform-macos.sh:488-519` macOS revert commands and omitted types.
+- `lib/platform-linux.sh:322-351` the five apt repositories and keyring paths.
+- `lib/platform-linux.sh:506-538` Linux revert commands.
+- `devsetup.ps1:100-107` Windows state, profile and log paths.
+- `devsetup.ps1:1070-1152` PowerShell profile block, backup and marker.
+- `devsetup.ps1:1309-1449` Windows revert plan, attribution and `winget` checks.
 - `catalog.json` install types per platform, including `builtin`, `manual`,
   `script` and `ollama-model`.
 - [docs/CHANGES.md][changes] for backups, privileges and the per-area contract.

@@ -58,7 +58,7 @@ or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behaviour may be reported
-privately to the **SNGCA Labs OSS maintainers**, who run this project under the
+privately to the **SNGC AI Labs OSS maintainers**, who run this project under the
 [sngcailabs-oss](https://github.com/sngcailabs-oss) GitHub organisation.
 
 - **Preferred:** a private report to the maintainers — use GitHub's private report

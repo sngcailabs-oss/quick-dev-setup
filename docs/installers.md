@@ -92,22 +92,22 @@ that file documents the row; `--strict` fails on any `missing`.
 
 Every `https://` literal in the platform code maps to a row above.
 
-- `https://api.github.com/repos/${repo}/releases/latest` - `lib/common.sh:1165`
-- `https://apt.releases.hashicorp.com` - `lib/platform-linux.sh:320`
-- `https://apt.releases.hashicorp.com/gpg` - `lib/platform-linux.sh:318`
-- `https://cli.github.com/packages` - `lib/platform-linux.sh:308`
-- `https://cli.github.com/packages/githubcli-archive-keyring.gpg` - `lib/platform-linux.sh:306`
-- `https://deb.gierens.de` - `lib/platform-linux.sh:328`
-- `https://dl.google.com/linux/chrome/deb/dists/stable/main` - `lib/common.sh:1233`
-- `https://endoflife.date/api/eclipse-temurin.json` - `lib/common.sh:2959`, `lib/common.sh:2961`, `devsetup.ps1:1701`
-- `https://endoflife.date/api/nodejs.json` - `lib/common.sh:2955`, `lib/common.sh:2957`, `devsetup.ps1:1700`
-- `https://endoflife.date/api/postgresql.json` - `lib/common.sh:2963`, `lib/common.sh:2965`, `devsetup.ps1:1702`
-- `https://endoflife.date/api/python.json` - `lib/common.sh:2953`, `devsetup.ps1:1699`
-- `https://github.com/settings/keys` - `lib/common.sh:3926`, `devsetup.ps1:2815`
-- `https://packages.microsoft.com/keys/microsoft.asc` - `lib/platform-linux.sh:334`
-- `https://packages.microsoft.com/repos/azure-cli/` - `lib/platform-linux.sh:336`
-- `https://pkgs.k8s.io/core:/stable:/v1.34/deb/` - `lib/platform-linux.sh:314`
-- `https://pkgs.k8s.io/core:/stable:/v1.34/deb/Release.key` - `lib/platform-linux.sh:312`
-- `https://raw.githubusercontent.com/${repo}/${tag}/${path}` - `lib/common.sh:1186`
-- `https://raw.githubusercontent.com/Homebrew/install/e09ddecb4d4f4a3e776c00c62e010276133d1eed/install.sh` - `lib/platform-macos.sh:256`
-- `https://raw.githubusercontent.com/eza-community/eza/main/deb.asc` - `lib/platform-linux.sh:326`
+- `https://api.github.com/repos/${repo}/releases/latest` - `lib/common.sh:1180`
+- `https://apt.releases.hashicorp.com` - `lib/platform-linux.sh:335`
+- `https://apt.releases.hashicorp.com/gpg` - `lib/platform-linux.sh:333`
+- `https://cli.github.com/packages` - `lib/platform-linux.sh:323`
+- `https://cli.github.com/packages/githubcli-archive-keyring.gpg` - `lib/platform-linux.sh:321`
+- `https://deb.gierens.de` - `lib/platform-linux.sh:343`
+- `https://dl.google.com/linux/chrome/deb/dists/stable/main` - `lib/common.sh:1248`
+- `https://endoflife.date/api/eclipse-temurin.json` - `lib/common.sh:2974`, `lib/common.sh:2976`, `devsetup.ps1:1718`
+- `https://endoflife.date/api/nodejs.json` - `lib/common.sh:2970`, `lib/common.sh:2972`, `devsetup.ps1:1717`
+- `https://endoflife.date/api/postgresql.json` - `lib/common.sh:2978`, `lib/common.sh:2980`, `devsetup.ps1:1719`
+- `https://endoflife.date/api/python.json` - `lib/common.sh:2968`, `devsetup.ps1:1716`
+- `https://github.com/settings/keys` - `lib/common.sh:3941`, `devsetup.ps1:2832`
+- `https://packages.microsoft.com/keys/microsoft.asc` - `lib/platform-linux.sh:349`
+- `https://packages.microsoft.com/repos/azure-cli/` - `lib/platform-linux.sh:351`
+- `https://pkgs.k8s.io/core:/stable:/v1.34/deb/` - `lib/platform-linux.sh:329`
+- `https://pkgs.k8s.io/core:/stable:/v1.34/deb/Release.key` - `lib/platform-linux.sh:327`
+- `https://raw.githubusercontent.com/${repo}/${tag}/${path}` - `lib/common.sh:1201`
+- `https://raw.githubusercontent.com/Homebrew/install/e09ddecb4d4f4a3e776c00c62e010276133d1eed/install.sh` - `lib/platform-macos.sh:271`
+- `https://raw.githubusercontent.com/eza-community/eza/main/deb.asc` - `lib/platform-linux.sh:341`

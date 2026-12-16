@@ -1,6 +1,6 @@
 # Maintainers
 
-Quick Dev Setup is maintained by the **SNGCA Labs OSS maintainers** through the
+Quick Dev Setup is maintained by the **SNGC AI Labs OSS maintainers** through the
 [sngcailabs-oss](https://github.com/sngcailabs-oss) GitHub organisation. The
 organisation owns the repository, the releases and the project name; technical
 direction is set by the maintainers, described in [GOVERNANCE.md](GOVERNANCE.md).

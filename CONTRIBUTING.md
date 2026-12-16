@@ -324,11 +324,13 @@ platform-specific step, add a matching arm to `platform_post_install` in each
 
 ## Licensing of contributions
 
-Quick Dev Setup is released under the [MIT License](LICENSE). Contributions are
-MIT-licensed **inbound = outbound**: by opening a pull request you agree that
+Quick Dev Setup is released under the [Apache License, Version 2.0](LICENSE).
+Contributions are Apache-2.0 licensed **inbound = outbound**: by opening a pull
+request you agree that
 
 - the contribution is your own work, or you have the right to submit it, and
-- it is licensed to everyone under the same MIT terms as the rest of the project.
+- it is licensed to everyone under the same Apache License, Version 2.0 terms as
+  the rest of the project, including the patent grant in Section 3.
 
 There is no separate contributor licence agreement and no copyright assignment. If
 your employer owns the work you do, make sure you have permission before you
@@ -336,7 +338,8 @@ contribute.
 
 If a contribution adapts code from another project, say so in the pull request and
 include that project's licence and attribution. We cannot merge code whose licence
-is incompatible with MIT, and we will not merge copied code without attribution.
+is incompatible with the Apache License, Version 2.0, and we will not merge copied
+code without attribution.
 
 ---
 
