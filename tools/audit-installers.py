@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 SNGCA Labs OSS
+# Copyright 2026 SNGC AI Labs OSS
 # SPDX-License-Identifier: Apache-2.0
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
