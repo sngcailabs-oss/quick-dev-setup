@@ -1090,4 +1090,5 @@ Everything from the old script that was worth keeping — the data stack, delta 
 | `tools/audit-installers.py` | regenerates the installer inventory and checks it is current |
 | `tools/test-release-workflow.sh`, `tools/test-catalog-schema.sh` | release-gate and catalog-fixture checks |
 
-Released under the [MIT licence](LICENSE).
+Released under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE)
+for attribution details.

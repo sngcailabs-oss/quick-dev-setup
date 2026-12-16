@@ -85,33 +85,33 @@ row for that tool suggests.
 
 Every row above is traced to code, not inferred:
 
-- `lib/common.sh:102-126` state, log and profile paths, modes 0700/0600, read-only
+- `lib/common.sh:117-141` state, log and profile paths, modes 0700/0600, read-only
   modes write no log.
-- `lib/common.sh:1603-1655` managed block: markers, timestamped backup, symlink
+- `lib/common.sh:1618-1670` managed block: markers, timestamped backup, symlink
   write-through, unbalanced-marker abort.
-- `lib/common.sh:1424-1455` global Git identity.
-- `lib/common.sh:1457-1475` SSH key creation and the existing-key skip.
-- `lib/common.sh:1477-1484` `~/developer` folders.
-- `lib/common.sh:1486-1576` compose file, five services and loopback ports.
-- `lib/common.sh:1380-1390` model pulls.
-- `lib/common.sh:330-390` and `4088` implicit `jq` install before the catalog read.
-- `devsetup.ps1:759-781` implicit `jq` install through winget on Windows.
-- `lib/common.sh:1888-1897` and `2228` `confirm()` and the install prompt.
-- `lib/platform-macos.sh:161-293` Command Line Tools, Rosetta 2, Homebrew.
-- `lib/platform-macos.sh:378-398` profile selection and macOS `defaults`.
-- `lib/platform-macos.sh:407-421` Brewfile snapshot.
-- `lib/platform-macos.sh:422-504` post-install wiring and revert commands.
-- `lib/platform-linux.sh:219-341` keyring verification, five repositories,
+- `lib/common.sh:1439-1470` global Git identity.
+- `lib/common.sh:1472-1490` SSH key creation and the existing-key skip.
+- `lib/common.sh:1492-1499` `~/developer` folders.
+- `lib/common.sh:1501-1591` compose file, five services and loopback ports.
+- `lib/common.sh:1395-1405` model pulls.
+- `lib/common.sh:345-405` and `4103` implicit `jq` install before the catalog read.
+- `devsetup.ps1:776-798` implicit `jq` install through winget on Windows.
+- `lib/common.sh:1903-1912` and `2243` `confirm()` and the install prompt.
+- `lib/platform-macos.sh:176-308` Command Line Tools, Rosetta 2, Homebrew.
+- `lib/platform-macos.sh:393-413` profile selection and macOS `defaults`.
+- `lib/platform-macos.sh:422-436` Brewfile snapshot.
+- `lib/platform-macos.sh:437-519` post-install wiring and revert commands.
+- `lib/platform-linux.sh:234-356` keyring verification, five repositories,
   `apt-get update` and the stale-index warning.
-- `lib/platform-linux.sh:416-423` profile selection.
-- `lib/platform-linux.sh:445-523` post-install wiring and revert commands.
-- `devsetup.ps1:83-126` state and log under `%LOCALAPPDATA%`.
-- `devsetup.ps1:913-970` Git identity and SSH key.
-- `devsetup.ps1:972-1049` `~/dev` workspace and data stack.
-- `devsetup.ps1:1053-1137` PowerShell profile block, backup and profile-applied mark.
-- `devsetup.ps1:1218-1238` delta and Git LFS.
-- `devsetup.ps1:1240-1272` Ollama service or app.
-- `devsetup.ps1:1293-1390` revert plan.
+- `lib/platform-linux.sh:431-438` profile selection.
+- `lib/platform-linux.sh:460-538` post-install wiring and revert commands.
+- `devsetup.ps1:100-143` state and log under `%LOCALAPPDATA%`.
+- `devsetup.ps1:930-987` Git identity and SSH key.
+- `devsetup.ps1:989-1066` `~/dev` workspace and data stack.
+- `devsetup.ps1:1070-1154` PowerShell profile block, backup and profile-applied mark.
+- `devsetup.ps1:1235-1255` delta and Git LFS.
+- `devsetup.ps1:1257-1289` Ollama service or app.
+- `devsetup.ps1:1310-1407` revert plan.
 - `catalog.json` phases 1-11: items, tiers and per-OS installers. `fin.defaults` is
   Phase 10 and `na` on Linux and Windows.
 - `setup-guide.md:867-874` macOS defaults revert commands.

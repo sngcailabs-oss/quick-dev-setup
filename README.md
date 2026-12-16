@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/sngcailabs-oss/quick-dev-setup/actions/workflows/ci.yml/badge.svg)](https://github.com/sngcailabs-oss/quick-dev-setup/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/sngcailabs-oss/quick-dev-setup?display_name=tag)](https://github.com/sngcailabs-oss/quick-dev-setup/releases)
-[![License: MIT](https://img.shields.io/github/license/sngcailabs-oss/quick-dev-setup)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20WSL%20%7C%20Windows-blue)](docs/PLATFORMS.md)
 
 **Set up a developer machine in one run — and be able to ask it what you have.**
@@ -371,4 +371,5 @@ and [CONTRIBUTORS](CONTRIBUTORS).
 
 ## License
 
-[MIT](LICENSE).
+Licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for
+attribution details.

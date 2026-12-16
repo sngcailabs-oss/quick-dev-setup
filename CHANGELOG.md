@@ -20,6 +20,13 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   implementations: flags, package backends, GUI detection, profile, state,
   elevation, safety refusals, manual-only items and revert commands.
 
+### Changed
+
+- Relicensed from MIT to the Apache License, Version 2.0. Added a root `NOTICE`
+  with attribution, SPDX/Apache headers to all scripts, and updated the README,
+  CONTRIBUTING, AUTHORS and setup-guide license references. Versions released
+  under MIT remain under MIT.
+
 ### Fixed
 
 - `--audit` reported Google Chrome, VS Code and IntelliJ as missing on macOS even

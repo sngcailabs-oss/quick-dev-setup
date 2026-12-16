@@ -18,8 +18,8 @@ Community contributors
 Everyone listed in CONTRIBUTORS:
 https://github.com/sngcailabs-oss/quick-dev-setup/blob/main/CONTRIBUTORS
 
-The work is licensed under the MIT License. The copyright line names the project
-as a whole, "quick-dev-setup contributors"; see LICENSE.
+The work is licensed under the Apache License, Version 2.0. Attribution and
+copyright notices are in NOTICE; see LICENSE and NOTICE.
 
 Individual commits carry their own authorship in the git history, which is the
 full record of who wrote what.
